@@ -1,0 +1,77 @@
+# Compile and test mosaik-mcp on macOS (Apple Silicon and Intel) and Windows, without any key:
+# no licence server, no Telegram app, nothing published.
+name: Test on macOS and Windows
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, platform: darwin-arm64 }
+          - { os: macos-15-intel, platform: darwin-x64 }
+          - { os: windows-latest, platform: win32-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      PYTHONUTF8: "1"
+      CARGO_INCREMENTAL: "0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Windows tools
+        if: matrix.platform == 'win32-x64'
+        run: |
+          py="$(dirname "$(command -v python)")"
+          [ -e "$py/python3.exe" ] || cp "$py/python.exe" "$py/python3.exe"
+          choco install -y --no-progress nasm
+          echo "C:\Program Files\NASM" >> "$GITHUB_PATH"
+
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/mosaik-mcp
+          shared-key: test-${{ matrix.platform }}
+          cache-on-failure: true
+
+      - name: whatsapp-rust
+        run: tools/fetch-refs.sh
+
+      - name: Test
+        working-directory: rust/mosaik-mcp
+        run: cargo test --locked
+
+      - name: Build
+        working-directory: rust/mosaik-mcp
+        run: cargo build --locked
+
+      - name: Smoke test (version, help, status on an empty data folder)
+        working-directory: rust/mosaik-mcp
+        timeout-minutes: 5
+        run: |
+          bin=target/debug/mosaik-mcp
+          [ -x "$bin" ] || bin=target/debug/mosaik-mcp.exe
+          d="$RUNNER_TEMP/mm-data"
+          "$bin" version
+          "$bin" --help | head -5
+          MOSAIK_MCP_LANG=fr "$bin" --data-dir "$d" tool get_status '{}' | head -c 2000
+          "$bin" --data-dir "$d" doctor | head -40
