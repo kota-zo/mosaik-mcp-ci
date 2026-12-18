@@ -24,6 +24,7 @@ jobs:
     env:
       PYTHONUTF8: "1"
       CARGO_INCREMENTAL: "0"
+      GGML_NATIVE: "OFF"
     defaults:
       run:
         shell: bash
@@ -61,6 +62,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          prefix-key: v2-ggml-portable
           workspaces: rust/mosaik-mcp
           shared-key: test-${{ matrix.platform }}
           cache-on-failure: true

@@ -16,6 +16,7 @@ jobs:
     timeout-minutes: 90
     env:
       CARGO_INCREMENTAL: "0"
+      GGML_NATIVE: "OFF"
     steps:
       - uses: actions/checkout@v4
       - name: Tools
@@ -26,6 +27,7 @@ jobs:
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
         with:
+          prefix-key: v2-ggml-portable
           workspaces: rust/omnicore
           shared-key: bench-linux
       - name: Sources the engine builds on
