@@ -146,6 +146,14 @@ impl Provider {
         if moved && o.api_key_env.is_empty() {
             self.api_key_env.clear();
         }
+        // Another service: the address, model, voice and region of the old one don't fit it.
+        if !o.provider.is_empty() && o.provider != self.provider {
+            for (mine, given) in [(&mut self.base_url, &o.base_url), (&mut self.model, &o.model), (&mut self.voice, &o.voice), (&mut self.region, &o.region)] {
+                if given.is_empty() {
+                    mine.clear();
+                }
+            }
+        }
         let set = |mine: &mut String, theirs: String| {
             if theirs == "-" {
                 mine.clear();
@@ -675,6 +683,19 @@ mod tests {
         let mut a = Provider { model: "x".into(), ..Default::default() };
         a.merge(Provider { model: "-".into(), voice: "nova".into(), ..Default::default() });
         assert!(a.model.is_empty() && a.voice == "nova");
+    }
+
+    /// Moving to another service leaves the old one's address and model behind (a local
+    /// server's address kept for Gemini sent nothing to Google).
+    #[test]
+    fn another_service_starts_clean() {
+        let mut a = Provider { provider: "compatible".into(), base_url: "http://127.0.0.1:8080/v1".into(), model: "local".into(), ..Default::default() };
+        a.merge(Provider { provider: "google".into(), ..Default::default() });
+        assert!(a.base_url.is_empty() && a.model.is_empty() && a.base().starts_with("https://generativelanguage"));
+        a.merge(Provider { provider: "groq".into(), model: "llama".into(), ..Default::default() });
+        assert_eq!(a.model, "llama");
+        a.merge(Provider { model: "other".into(), ..Default::default() });
+        assert_eq!((a.provider.as_str(), a.model.as_str()), ("groq", "other"));
     }
 }
 

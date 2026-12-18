@@ -13,7 +13,7 @@ checks its SHA-256):
 
 | App | Install |
 |---|---|
-| Claude Desktop | double-click `mosaik-mcp-<version>-<platform>.mcpb` from the [release](https://github.com/kota-zo/Mosaik/releases) (or `setup`) |
+| Claude Desktop | `npx -y mosaik-mcp setup` (recommended), or double-click `mosaik-mcp-<version>-<platform>.mcpb` from the [release](https://github.com/kota-zo/Mosaik/releases) |
 | Claude Code | `claude mcp add -s user mosaik -- npx -y mosaik-mcp` |
 | Cursor | [Add to Cursor](https://cursor.com/install-mcp?name=mosaik&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIm1vc2Fpay1tY3AiXX0=) (one click), or `~/.cursor/mcp.json`: `{"mcpServers": {"mosaik": {"command": "npx", "args": ["-y", "mosaik-mcp"]}}}` |
 | Windsurf | `~/.codeium/windsurf/mcp_config.json`: the same `mcpServers` entry |
@@ -27,10 +27,12 @@ the accounts already connected, a QR code to do it on your phone instead), or as
 desktop apps (Claude Desktop, Cursor, Windsurf) its full path: started from the dock they often
 don't find `npx`.
 
-The binaries aren't code-signed yet (Windows and macOS). Fetched by npm, a program usually
-doesn't get the "downloaded from the Internet" mark that makes Windows SmartScreen or macOS
-Gatekeeper warn, so most of these warnings don't show; some setups (Windows Smart App Control,
-company policies) may still block it. An update through npm keeps the previous version until the
+npm is the recommended way: the binaries aren't code-signed yet (Windows and macOS), and fetched
+by npm a program doesn't get the "downloaded from the Internet" mark that makes Windows
+SmartScreen or macOS Gatekeeper warn. Files downloaded with a browser (the `.mcpb` and the
+`.gz` from the release) do get it: macOS then asks to allow it in System Settings → Privacy &
+Security ("Open Anyway"), Windows in SmartScreen's "More info" → "Run anyway". Some setups
+(Windows Smart App Control, company policies) may still block it. An update through npm keeps the previous version until the
 background service has moved to the new one. To remove everything: `mosaik-mcp daemon uninstall`,
 then delete the cache folder (`~/.cache/mosaik-mcp`, `~/Library/Caches/mosaik-mcp` or
 `%LOCALAPPDATA%\mosaik-mcp\bin`).

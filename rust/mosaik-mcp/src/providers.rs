@@ -38,7 +38,7 @@ pub const PRESETS: [Preset; 15] = [
     Preset { name: "xai", base: "https://api.x.ai/v1", env: "XAI_API_KEY", stt_model: "", tts_model: "", llm_model: "grok-3-mini" },
     Preset { name: "ollama", base: "http://127.0.0.1:11434/v1", env: "", stt_model: "", tts_model: "", llm_model: "llama3.2" },
     // Gemini answers on an OpenAI-compatible address too (chat); speech goes to Cloud's own APIs.
-    Preset { name: "google", base: "https://generativelanguage.googleapis.com/v1beta/openai", env: "GOOGLE_API_KEY", stt_model: "latest_long", tts_model: "", llm_model: "gemini-2.5-flash" },
+    Preset { name: "google", base: "https://generativelanguage.googleapis.com/v1beta/openai", env: "GOOGLE_API_KEY", stt_model: "latest_long", tts_model: "", llm_model: "gemini-flash-lite-latest" },
     Preset { name: "anthropic", base: "https://api.anthropic.com/v1", env: "ANTHROPIC_API_KEY", stt_model: "", tts_model: "", llm_model: "claude-haiku-5-5" },
     Preset { name: "deepgram", base: "https://api.deepgram.com/v1", env: "DEEPGRAM_API_KEY", stt_model: "nova-3", tts_model: "aura-2-thalia-en", llm_model: "" },
     Preset { name: "elevenlabs", base: "https://api.elevenlabs.io/v1", env: "ELEVENLABS_API_KEY", stt_model: "scribe_v1", tts_model: "eleven_flash_v2_5", llm_model: "" },
