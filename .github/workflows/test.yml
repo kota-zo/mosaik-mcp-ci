@@ -83,6 +83,8 @@ jobs:
           bin=target/debug/mosaik-mcp
           [ -x "$bin" ] || bin=target/debug/mosaik-mcp.exe
           d="$RUNNER_TEMP/mm-data"
+          # A Linux server has no keyring: the data is kept unencrypted only when told so.
+          [ "${{ matrix.platform }}" = linux-x64 ] && export MOSAIK_MCP_NO_KEYRING=1
           "$bin" version
           "$bin" --help | head -5
           MOSAIK_MCP_LANG=fr "$bin" --data-dir "$d" tool get_status '{}' | head -c 2000
