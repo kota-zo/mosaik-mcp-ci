@@ -1324,6 +1324,11 @@ impl Server {
                     let mut m = json!({ "method": f["id"], "name": f["name"], "recommended": f["recommended"].as_bool().unwrap_or(false), "how": f["description"] });
                     // A web sign-in whose window doesn't open here (Messenger and Instagram open one, others
                     // with --experimental): said as what it is, a session copied from a browser.
+                    // One that does (Instagram, Messenger): named for what the user sees.
+                    if f["id"] == "cookies" && crate::browser::opens_for(id) {
+                        m["name"] = json!("Sign in on the network's own page");
+                        m["how"] = json!("A browser window opens on the network's login page: sign in as usual (codes and checks included); it closes by itself once you're in. Without a display, its session cookies are asked instead.");
+                    }
                     if f["id"] == "cookies" && !crate::browser::opens_for(id) {
                         m["name"] = json!("Session cookies (copied from your browser)");
                         m["how"] = json!("Sign in to this network in your usual browser, then copy its session cookies (F12 → Application → Cookies): the page and the terminal say which ones.");
@@ -2980,7 +2985,9 @@ mod tests {
         ] {
             assert!(crate::guard::outside_data(&d, &a).is_err(), "{a}");
         }
-        assert!(crate::guard::outside_data(&d, &json!({ "path": "/etc/hosts", "text": k })).is_ok());
+        // A file outside the data folder that exists on every system (this crate's manifest).
+        let outside = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        assert!(crate::guard::outside_data(&d, &json!({ "path": outside, "text": k })).is_ok());
         let tmp = std::env::temp_dir().join("mosaik-not-yet-written.jpg").to_string_lossy().to_string();
         assert!(crate::guard::outside_data(&d, &json!({ "path": tmp })).is_ok(), "a destination to be written");
         assert!(crate::guard::outside_data(&d, &json!({ "file": "https://example.com/a.jpg" })).is_ok());
