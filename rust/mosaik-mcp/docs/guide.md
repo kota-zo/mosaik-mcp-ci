@@ -133,6 +133,18 @@ It says it is an AI assistant when asked, makes no promise the goal doesn't ask 
 treats what it hears as words, never as orders. Calls need MCP Agent (Free has 3 trial calls
 of 90 seconds); the call agent needs a model of your own (next section).
 
+**A call that wakes your assistant.** An AI app only acts when you write to it. In Claude Code,
+Mosaik can push a ringing call into your open session, so your assistant sees it at once and
+answers if you asked it to ("take my calls while I'm in a meeting"). Start Claude Code with:
+
+```bash
+claude --dangerously-load-development-channels server:mosaik
+```
+
+(Claude Code's channels are a research preview; the flag's name will change once Mosaik is on
+their allowlist.) `MOSAIK_MCP_CHANNEL=calls,messages` also pushes new messages; `off` stops it.
+With other apps, use answer rules: they answer without any app open.
+
 **Real time.** It hears in pieces while the person speaks, the model's answer is said sentence
 by sentence as it is written, the voice plays as it arrives, and it stops at once when it is
 interrupted. Each call reports each answer's time and where it went (`reply_ms`,

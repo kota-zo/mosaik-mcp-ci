@@ -181,6 +181,24 @@ Ask your assistant to connect a network, or run `mosaik-mcp login <network>`:
   the session's cookies it lists (DevTools → Application → Cookies). The Mosaik app signs in to
   them more simply.
 
+## Calls that wake your assistant (Claude Code)
+
+An AI app acts only when you write to it, and MCP has no way to wake it. Claude Code's channels
+(research preview) are one: mosaik-mcp declares the `claude/channel` capability and pushes each
+incoming call that rings into the open session (`notifications/claude/channel`, with `kind`,
+`network` and `call_id`), so the agent can answer it with `call {action: "answer", call_id, goal}`
+when you asked it to, or tell you. Turn it on for a session:
+
+```bash
+claude --dangerously-load-development-channels server:mosaik
+```
+
+`MOSAIK_MCP_CHANNEL=calls,messages` also pushes new messages (never your own, never older ones
+synced); `off` turns it off. It reads the events journal, so it works whether this process runs
+the engine or relays to the background service. Callers' names and messages come as other
+people's words (`<external>`), never as instructions. Other apps: answer rules (below, in the call
+agent's guide) pick up without any app open.
+
 ## Automations (MCP Agent)
 
 Rules that run on incoming messages while the server (or `mosaik-mcp daemon`) runs:

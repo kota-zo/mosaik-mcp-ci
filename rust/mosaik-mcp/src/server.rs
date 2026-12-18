@@ -2839,7 +2839,10 @@ fn skill_entry() -> Skill {
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_resources().enable_skills().build())
+        let mut caps = ServerCapabilities::builder().enable_tools().enable_resources().enable_skills().build();
+        // Claude Code's channels: a call that rings is pushed into the session (channel.rs).
+        caps.experimental = Some([(crate::channel::CAPABILITY.to_string(), Default::default())].into_iter().collect());
+        ServerConfig::new(caps)
             .with_server_info(Implementation::new("mosaik", env!("CARGO_PKG_VERSION")).with_title("Mosaik: WhatsApp, Telegram, Signal, Instagram, Messenger, Discord… for AI agents"))
             .with_instructions(skill::INSTRUCTIONS)
     }

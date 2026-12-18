@@ -12,6 +12,7 @@ mod auto;
 mod browser;
 mod billing;
 mod calls;
+mod channel;
 mod catalog;
 mod control;
 mod access;
@@ -323,12 +324,15 @@ fn serve(dir: PathBuf, tools: Option<Vec<String>>) -> i32 {
         Some(t) => server.with_grant(access::Grant::full("stdio").narrowed(Some(t))),
         None => server,
     };
+    let watched = dir.clone();
     let r = rt.block_on(async move {
         let running = match out {
             Some(out) => server.serve((tokio::io::stdin(), tokio::fs::File::from_std(out))).await,
             None => server.serve(rmcp::transport::stdio()).await,
         }
         .map_err(|e| e.to_string())?;
+        // A call that rings, pushed into the session of the clients that take it (channel.rs).
+        channel::spawn(watched, running.peer().clone());
         running.waiting().await.map_err(|e| e.to_string())?;
         Ok::<(), String>(())
     });
