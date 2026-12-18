@@ -4,6 +4,9 @@
 agents.** One MCP server, one binary, no cloud: it links this computer to your accounts as a
 device, the way the [Mosaik](https://github.com/kota-zo/Mosaik) app does, with the same engine.
 
+New here? [The guide](docs/guide.md) says everything it can do, in plain words (also on
+[the site](https://kota-zo.github.io/Mosaik/mcp/docs/)). This README is the full reference.
+
 ```bash
 npx -y mosaik-mcp setup      # finds your AI apps (Claude Code, Claude Desktop, Codex, Cursor, Windsurf) and adds Mosaik
 ```
