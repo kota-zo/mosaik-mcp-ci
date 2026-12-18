@@ -371,6 +371,68 @@ pub fn think(c: &Call, system: &str, turns: &[(String, String)], max_tokens: u32
     Ok(v["choices"][0]["message"]["content"].as_str().unwrap_or("").trim().to_string())
 }
 
+/// `think`, the answer handed piece by piece as the model writes it (`on`), so that it can be
+/// said before it is all written. Returns the whole answer. A service that ignores streaming
+/// answers in one piece: handed at once.
+pub fn think_stream(c: &Call, system: &str, turns: &[(String, String)], max_tokens: u32, on: &mut dyn FnMut(&str)) -> Result<String, String> {
+    let anthropic = c.service == "anthropic";
+    let resp = if anthropic {
+        let key = need_key(c)?;
+        let messages: Vec<Value> = turns.iter().map(|(r, t)| json!({ "role": r, "content": t })).collect();
+        let body = json!({ "model": c.model, "max_tokens": max_tokens, "system": system, "messages": messages, "stream": true });
+        agent().post(&format!("{}/messages", c.base)).header("x-api-key", &key).header("anthropic-version", "2023-06-01").header("content-type", "application/json").send(body.to_string())
+    } else {
+        let mut messages = vec![json!({ "role": "system", "content": system })];
+        messages.extend(turns.iter().map(|(r, t)| json!({ "role": r, "content": t })));
+        let body = json!({ "model": c.model, "messages": messages, "max_tokens": max_tokens, "stream": true });
+        let mut req = agent().post(&format!("{}/chat/completions", c.base)).header("content-type", "application/json");
+        if let Some(k) = &c.key {
+            req = req.header("authorization", &format!("Bearer {k}"));
+        }
+        req.send(body.to_string())
+    };
+    let what = if anthropic { "Anthropic" } else { c.service };
+    let resp = resp.map_err(|e| format!("{what}: {e}"))?;
+    let status = resp.status().as_u16();
+    let streamed = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|t| t.starts_with("text/event-stream"));
+    if !(200..300).contains(&status) || !streamed {
+        // An error, or a whole answer: read as `think` reads it.
+        let raw = read(Ok(resp), what)?;
+        let v: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
+        let text = if anthropic {
+            v["content"].as_array().into_iter().flatten().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("")
+        } else {
+            v["choices"][0]["message"]["content"].as_str().unwrap_or("").to_string()
+        };
+        let text = text.trim().to_string();
+        on(&text);
+        return Ok(text);
+    }
+    let mut body = resp.into_body();
+    let reader = std::io::BufReader::new(body.with_config().limit(10 << 20).reader());
+    let mut all = String::new();
+    for line in std::io::BufRead::lines(reader) {
+        let line = line.map_err(|e| format!("{what}: {e}"))?;
+        let Some(data) = line.strip_prefix("data:").map(str::trim) else { continue };
+        if data == "[DONE]" {
+            break;
+        }
+        let v: Value = serde_json::from_str(data).unwrap_or(Value::Null);
+        if v["type"] == "error" || v["error"].is_object() {
+            return Err(format!("{what}: {}", v["error"]["message"].as_str().unwrap_or("error while answering")));
+        }
+        let piece = if anthropic { v["delta"]["text"].as_str() } else { v["choices"][0]["delta"]["content"].as_str() };
+        if let Some(piece) = piece.filter(|p| !p.is_empty()) {
+            all.push_str(piece);
+            on(piece);
+        }
+        if anthropic && v["type"] == "message_stop" {
+            break;
+        }
+    }
+    Ok(all.trim().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -425,6 +487,24 @@ mod tests {
                     json!({ "results": { "channels": [{ "alternatives": [{ "transcript": "bonjour deepgram" }], "detected_language": "fr" }] } }).to_string()
                 } else if path.ends_with("/audio/transcriptions") {
                     json!({ "text": format!("heard {} bytes", body.len()) }).to_string()
+                } else if path.ends_with("/chat/completions") && serde_json::from_slice::<Value>(&body).unwrap()["stream"] == true {
+                    let mut c = c;
+                    let mut sse = String::new();
+                    for w in ["Bonjour. ", "Ça va ", "très bien !"] {
+                        sse.push_str(&format!("data: {}\n\n", json!({ "choices": [{ "delta": { "content": w } }] })));
+                    }
+                    sse.push_str("data: [DONE]\n\n");
+                    let _ = write!(c, "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{sse}", sse.len());
+                    continue;
+                } else if path.ends_with("/messages") && serde_json::from_slice::<Value>(&body).unwrap()["stream"] == true {
+                    let mut c = c;
+                    let mut sse = String::new();
+                    for w in ["Hello ", "there."] {
+                        sse.push_str(&format!("event: content_block_delta\ndata: {}\n\n", json!({ "type": "content_block_delta", "delta": { "type": "text_delta", "text": w } })));
+                    }
+                    sse.push_str("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n");
+                    let _ = write!(c, "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{sse}", sse.len());
+                    continue;
                 } else if path.ends_with("/chat/completions") {
                     let v: Value = serde_json::from_slice(&body).unwrap();
                     json!({ "choices": [{ "message": { "content": format!("{} turns", v["messages"].as_array().unwrap().len()) } }] }).to_string()
@@ -452,6 +532,13 @@ mod tests {
         let n: usize = t["text"].as_str().unwrap().split(' ').nth(1).unwrap().parse().unwrap();
         assert!(n > 5 && n < 1000, "the file and its fields, as multipart");
         assert_eq!(think(&call("openai", "m"), "be brief", &[("user".into(), "hi".into())], 10).unwrap(), "2 turns");
+        // Streamed: handed piece by piece; a service that ignores it, in one piece.
+        let mut pieces = vec![];
+        let all = think_stream(&call("openai", "m"), "be brief", &[("user".into(), "hi".into())], 10, &mut |p| pieces.push(p.to_string())).unwrap();
+        assert_eq!((pieces.len(), all.as_str()), (3, "Bonjour. Ça va très bien !"));
+        let mut pieces = vec![];
+        let all = think_stream(&call("anthropic", "m"), "be brief", &[("user".into(), "hi".into())], 10, &mut |p| pieces.push(p.to_string())).unwrap();
+        assert_eq!((pieces, all.as_str()), (vec!["Hello ".to_string(), "there.".to_string()], "Hello there."));
         assert_eq!(think(&call("anthropic", "m"), "be brief", &[("user".into(), "hi".into())], 10).unwrap(), "system: be brief");
         let mut no_key = call("deepgram", "nova-3");
         no_key.key = None;

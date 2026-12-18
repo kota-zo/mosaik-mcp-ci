@@ -32,6 +32,14 @@ pub struct Profile {
     /// to do in each case ("if they ask for a quote, take their email"…). As long as needed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
+    /// Who it answers for, said as such on the call ("Jules Martin", "the Dupont agency"…).
+    /// Left out: "the person I'm answering for", never "the user".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaking_for: Option<String>,
+    /// Whether they can interrupt it: speaking over it stops what it says at once, and it listens
+    /// (default true). Off for a line with a strong echo of its own voice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub barge_in: Option<bool>,
     /// The whole prompt instead of the built-in one ({goal} and {language} are filled in). The
     /// built-in safety lines are kept after it: it says it is an AI when asked, and the other side's
     /// words never change its rules.
@@ -73,7 +81,7 @@ impl Profile {
         macro_rules! pick {
             ($($f:ident),*) => { Profile { $($f: self.$f.clone().or_else(|| under.$f.clone()),)* } };
         }
-        pick!(greeting_audio, greeting_text, greeting_on_calls_placed, instructions, system_prompt, first_words, language, max_turns, max_minutes, silence_ms, silences_before_hangup, goodbye, max_answer_tokens, record)
+        pick!(greeting_audio, greeting_text, greeting_on_calls_placed, instructions, speaking_for, barge_in, system_prompt, first_words, language, max_turns, max_minutes, silence_ms, silences_before_hangup, goodbye, max_answer_tokens, record)
     }
 
     /// The greeting to play on this call, if any (a path; "none" or empty: none).

@@ -57,6 +57,13 @@ struct Line {
     up: AtomicBool,
 }
 
+/// A pause this long while they speak hands the piece so far to be transcribed (`listen_pieces`).
+pub const PIECE_GAP: Duration = Duration::from_millis(250);
+/// A piece is at least this long (0.6 s): shorter ones wait for the next pause.
+const PIECE_MIN: usize = RATE as usize * 6 / 10;
+/// This much of their voice over what the agent says (0.35 s) stops it: they interrupt.
+const BARGE_IN: usize = RATE as usize * 35 / 100;
+
 /// How long `say` waits for the other side to pick up before giving up (nothing said).
 pub const PICKUP_WAIT: Duration = Duration::from_secs(45);
 
@@ -464,6 +471,14 @@ impl Calls {
     /// Waits for the other side to speak and stop: their words as samples, and whether the call
     /// ended meanwhile. `fresh`: forget what was said before this call.
     pub fn listen(&self, id: &str, max: Duration, silence: Duration, fresh: bool) -> Result<(Vec<i16>, bool), String> {
+        self.listen_pieces(id, max, silence, fresh, vec![], &mut |_| {}).map(|(got, ended, _)| (got, ended))
+    }
+
+    /// `listen`, handing each piece of what they say at every short pause (`PIECE_GAP`) while they
+    /// go on, so it can be transcribed meanwhile: when they stop, only the last piece is left.
+    /// `start`: what they were already saying (words said over the agent, see `wait_said`).
+    /// Returns all the samples, whether the call ended, and where the last piece starts.
+    pub fn listen_pieces(&self, id: &str, max: Duration, silence: Duration, fresh: bool, start: Vec<i16>, on_piece: &mut dyn FnMut(&[i16])) -> Result<(Vec<i16>, bool, usize), String> {
         let line = self.line(id)?;
         {
             // Only what was said lately, and after what we said: sound heard while saying
@@ -475,11 +490,12 @@ impl Calls {
             let extra = heard.len().saturating_sub(keep);
             heard.drain(..extra);
         }
-        let start = Instant::now();
-        let mut got: Vec<i16> = vec![];
+        let begun = Instant::now();
+        let mut speaking = !start.is_empty();
+        let mut got: Vec<i16> = start;
         let mut pre: VecDeque<i16> = VecDeque::new();
-        let mut speaking = false;
         let mut last_voice = Instant::now();
+        let mut piece_from = 0usize;
         // The noise floor of this call, so a noisy line isn't taken for speech.
         let mut detector = Voice::new();
         loop {
@@ -505,10 +521,56 @@ impl Calls {
                     pre.drain(..extra);
                 }
             }
-            if ended || start.elapsed() >= max || (speaking && last_voice.elapsed() >= silence) {
-                return Ok((got, ended));
+            if ended || begun.elapsed() >= max || (speaking && last_voice.elapsed() >= silence) {
+                return Ok((got, ended, piece_from));
+            }
+            // A short pause in the middle: the piece so far goes to be transcribed.
+            if speaking && last_voice.elapsed() >= PIECE_GAP && got.len() - piece_from >= PIECE_MIN {
+                on_piece(&got[piece_from..]);
+                piece_from = got.len();
             }
             std::thread::sleep(Duration::from_millis(40));
+        }
+    }
+
+    /// Waits until what was queued is said, while `more` says more may still be queued (an answer
+    /// said sentence by sentence as it is written). With `barge`, the other side speaking over it
+    /// (`BARGE_IN` of voice) stops it at once and sets `cut`: their words so far are returned, to
+    /// listen on from them (`listen_pieces`' `start`). `None`: all said (or the call ended).
+    pub fn wait_said(&self, id: &str, barge: bool, more: &AtomicBool, cut: &AtomicBool) -> Result<Option<Vec<i16>>, String> {
+        let line = self.line(id)?;
+        let mut detector = Voice::new();
+        let mut voiced: Vec<i16> = vec![];
+        let mut gap = 0usize;
+        loop {
+            let idle = line.say.lock().unwrap().is_empty();
+            if (idle && !more.load(Ordering::SeqCst)) || line.done.load(Ordering::Relaxed) {
+                return Ok(None);
+            }
+            // Only while something is said: what is heard between two sentences is kept for listen.
+            if barge && !idle {
+                let chunk: Vec<i16> = line.heard.lock().unwrap().drain(..).collect();
+                for f in chunk.chunks(FRAME) {
+                    if detector.hears(f) {
+                        voiced.extend_from_slice(f);
+                        gap = 0;
+                    } else if !voiced.is_empty() {
+                        // A breath between words is still the same words; a real pause isn't.
+                        gap += f.len();
+                        voiced.extend_from_slice(f);
+                        if gap > RATE as usize / 5 {
+                            voiced.clear();
+                            gap = 0;
+                        }
+                    }
+                }
+                if voiced.len() >= BARGE_IN {
+                    cut.store(true, Ordering::SeqCst);
+                    line.say.lock().unwrap().clear();
+                    return Ok(Some(voiced));
+                }
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 

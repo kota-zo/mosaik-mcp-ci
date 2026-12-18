@@ -571,3 +571,58 @@ connexion et setup ont été corrigés (commits `08fb924`, `9fb89bd`, `6dcdd9d`,
 - `LAUNCH-CHECK.md` : guide de vérification de 15 minutes, écrit, pas encore commité.
 - Telegram diagnostiqué (identifiant d'appli absent des builds hors release). Après ce rapport : tests réels autorisés (WhatsApp « test mosaik »
   à papa, Instagram vers danie1_brd), puis nettoyage du service de test.
+
+---
+
+## 15. Sécurité de l'offre (test du 18 décembre 2026)
+
+Demandé : contourner l'offre pour tester les appels, et dire à quel point c'est facile.
+
+### Ce qui a servi pour les tests
+
+Un binaire compilé avec `DEV_UNLOCK=1` et sans clé de licence : le moteur se déclare « development
+build », palier MCP Agent. C'est un mécanisme prévu ; la release l'interdit à la compilation
+(`RELEASE` refuse `DEV_UNLOCK`). Mais **avec les sources publiques, n'importe qui peut faire la même
+chose** (les compilations personnelles sont acceptées par la licence ; seule la licence juridique
+protège).
+
+### Faiblesses du binaire publié, de la plus facile à la plus difficile
+
+| # | Contournement | Difficulté | Effet | Correction possible |
+|---|---|---|---|---|
+| 1 | Un nouveau dossier de données (`--data-dir /autre/dossier`) | très facile : une option | 15 envois, 3 appels et 10 exécutions d'essai **de nouveau, sans limite de fois** ; il faut reconnecter les comptes (peut-être pas, via l'appairage avec l'appli téléphone : non vérifié) | compter les essais côté serveur de licence, par identifiant du compte du réseau (empreinte du numéro WhatsApp, de l'ID Instagram), pas par installation |
+| 2 | Remettre à zéro la table `mcp_credit` de la base | moyenne : la clé de la base est dans le trousseau de l'utilisateur, il faut SQLCipher | mêmes essais, à volonté | même correction que 1 |
+| 3 | Copier `install-id` et `premium.json` sur d'autres ordinateurs | facile | **une licence payée sert sur plusieurs ordinateurs** : le jeton est lié à `install-id`, un simple fichier, et le serveur ne voit qu'un seul appareil | lier la licence à une clé d'appareil gardée dans le trousseau (la clé Ed25519 du relais existe déjà) et faire signer un défi au renouvellement ; limiter les appareils côté serveur |
+| 4 | Compiler depuis les sources avec `DEV_UNLOCK=1` | moyenne : Rust, une compilation | tout débloqué | rien de technique (logiciel local et sources publiques) ; c'est un choix de licence |
+| 5 | Modifier le binaire pour sauter le contrôle | difficile | tout débloqué | idem, inhérent à un logiciel local |
+| 6 | Un crédit est rendu dès qu'un résultat est une erreur | marginal | un envoi parti malgré une erreur (délai dépassé) ne coûte rien | rendre seulement si le moteur dit que rien n'est parti |
+
+Ce qui tient : la licence est signée (Ed25519) et vérifiée hors ligne, on ne peut pas en fabriquer
+une ; l'achat est rattaché à l'installation exacte par Stripe ; le serveur refuse un achat MCP à
+une autre installation.
+
+**Priorité avant de vendre : 1 et 3.** Le 1 rend le palier Free gratuit à volonté pour un
+utilisateur un peu technique ; le 3 permet de partager un abonnement.
+
+## 16. Tests réels du 18 décembre 2026
+
+| Test | Résultat |
+|---|---|
+| Texte, vocal (voix locale), réaction sur WhatsApp | ✅ |
+| Texte, vocal, image sur Instagram | ✅ |
+| Transcription d'un vocal (whisper local) | ✅ (modèle base approximatif, small nettement meilleur) |
+| Appel Instagram sortant : accueil sonore, voix, écoute, transcription, raccrochage | ✅ (décroché d'abord dans l'appli Mosaik, puis dans l'appli Instagram officielle) |
+| Appel WhatsApp sortant | ✅ passé ; papa n'a pas décroché (« manqué », bien signalé) |
+| Agent d'appel complet sur Instagram (accueil, questions, reformulation, prise de message, au revoir, raccrochage seul) | ✅ au 3ᵉ essai, après 3 corrections (ci-dessous) |
+| Limite d'appels par heure | ✅ « 4 sur 5 appels par heure sur Instagram » affiché |
+| Réponse automatique à un appel entrant (règle Instagram, 5 s de sonnerie) | ✅ décroché seul, accueil sonore, message pris (prénom, raison, remarque ajoutée), au revoir, raccroché seul |
+| macOS Apple Silicon et Intel (GitHub) | ✅ compilation, tests, lancement |
+| Windows (GitHub) | ✅ compilation, 129 tests, lancement ; le programme ne dépend pas d'OpenSSL (vérifié dans ses imports) |
+
+Corrections faites grâce à ces appels :
+- un accueil donné pour un appel sortant était ignoré en silence ;
+- l'agent raccrochait si le modèle écrivait le marqueur de fin avant une question ;
+- une fin décidée par l'agent était présentée comme « but atteint ».
+
+Amélioration notée : sans consigne, l'agent parle de « l'utilisateur » (« je transmettrai à
+l'utilisateur ») ; il devrait dire le nom du compte ou « la personne pour qui je réponds ».

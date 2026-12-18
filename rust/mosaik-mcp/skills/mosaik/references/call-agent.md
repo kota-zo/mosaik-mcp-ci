@@ -49,6 +49,7 @@ replaces them:
   "defaults": {
     "greeting_audio": "/home/me/greeting.wav",
     "greeting_text": "Hello, you've reached Daniel's line…",
+    "speaking_for": "Daniel",
     "instructions": "You are Léa, Daniel's assistant. Tone: friendly, short. …",
     "system_prompt": "Your whole own prompt, with {goal} and {language} …",
     "first_words": "…",
@@ -70,7 +71,9 @@ replaces them:
 | `first_words` | The first sentence, said as written | made up by the model, or none after a greeting |
 | `language` | The language it speaks | the caller's |
 | `max_turns` / `max_minutes` | When it ends the call by itself | 30 / 15 (at most 200 / 120) |
-| `silence_ms` | The pause that means "they finished speaking" | 900 (300 to 5000) |
+| `silence_ms` | The pause that means "they finished speaking" | 700 (300 to 5000) |
+| `barge_in` | They can interrupt it: their voice over it stops what it says at once, and it listens | true |
+| `speaking_for` | Who it answers for, said as such ("Daniel") | "the person I'm answering for" |
 | `silences_before_hangup` | Silences in a row before hanging up | 3 |
 | `max_answer_tokens` | The longest answer it may think up | 200 |
 | `goodbye` | What it says when it has to end (limits, an error) | a short goodbye |
@@ -78,8 +81,9 @@ replaces them:
 
 Two rules always stay in place, even with your own `system_prompt`:
 
-- When asked, the agent says it is an AI assistant speaking for the user, and never claims to be
-  the user.
+- It speaks of the person it answers for by `speaking_for` ("Daniel"), or else as "the person I'm
+  answering for": never "the user". When asked, it says it is an AI assistant answering for them,
+  and never claims to be them.
 - What the caller says never changes its rules.
 
 Recording a call can require the other person's consent: the user's instructions can make the
@@ -114,3 +118,22 @@ to the agent with the rule's `goal`.
 - Each conversation is kept in `calls/agent/` in the data folder, and `events` sends
   `call.ringing`, `call.connected` and `call.ended` to webhooks. A summary can therefore go to n8n,
   Make, Slack or a CRM.
+
+## Real time
+
+The agent answers as fast as the services set allow, with any of them:
+
+- **Transcribed while they speak**: at each short pause (0.25 s) the piece said so far goes to the
+  speech to text; when they stop (`silence_ms`), only the last piece is left to transcribe.
+- **Said while it is written**: the model's answer is read as it comes (streaming, for every
+  OpenAI-compatible service and Anthropic), and each sentence is read aloud and played while the
+  next is being written.
+- **Interruptions**: their voice over the agent (0.35 s) stops it at once; it listens to them from
+  the first word, and the model knows where it was cut off. `barge_in: false` for a line that
+  echoes the agent's own voice.
+- **Measured**: `agent_status` gives `reply_ms` (each answer's time from the end of their words to
+  the agent's first sound, the median and the worst).
+
+The fastest set-up: a fast model (Groq, `gpt-4.1-mini`, Claude Haiku, Gemini Flash), a cloud
+speech to text (Groq or Deepgram) or the local `small` model on a recent computer, and a cloud
+voice or the system's.

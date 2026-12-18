@@ -277,7 +277,35 @@ fn clock_seen(dir: &Path, clock: &str) -> i64 {
 
 /// This install's random ID. It goes to the licence server only, in the body of its requests
 /// (never in an address); the server and reports keep hashes of it.
+/// A secret of this computer (kept in its keyring) that the install ID is derived with: set by
+/// mosaik-mcp. Without it the ID is the `install-id` file's, and copying that file and
+/// `premium.json` to another computer would carry a licence there; with it the other computer
+/// gets another ID, and the licence's token isn't for it.
+static BINDING: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+
+/// Ties this process's install IDs to a secret of the computer (once; later calls do nothing).
+pub fn bind_install(secret: [u8; 32]) {
+    let _ = BINDING.set(secret);
+}
+
+/// The install ID licences, purchases and trials are tied to: the `install-id` file's, derived
+/// with the computer's secret when one was given ([`bind_install`]).
 pub fn install_id(dir: &Path) -> String {
+    let raw = install_file_id(dir);
+    match BINDING.get() {
+        Some(k) => bound_id(k, &raw),
+        None => raw,
+    }
+}
+
+fn bound_id(secret: &[u8; 32], raw: &str) -> String {
+    use hmac::{Hmac, Mac};
+    let mut m = <Hmac<Sha256> as Mac>::new_from_slice(secret).expect("any key length");
+    m.update(format!("mosaik-install:{raw}").as_bytes());
+    m.finalize().into_bytes()[..16].iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn install_file_id(dir: &Path) -> String {
     let p = dir.join("install-id");
     if let Ok(s) = std::fs::read_to_string(&p) {
         let s = s.trim().to_string();
@@ -919,6 +947,17 @@ fn apk_signer_certs(path: &str) -> Result<Vec<Vec<u8>>, CertError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bound_install_ids() {
+        let raw = "0123456789abcdef0123456789abcdef";
+        let a = super::bound_id(&[1; 32], raw);
+        assert_eq!(a.len(), 32);
+        assert!(a.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(a, super::bound_id(&[1; 32], raw), "stable on one computer");
+        assert_ne!(a, super::bound_id(&[2; 32], raw), "another computer, another ID");
+        assert_ne!(a, raw);
+    }
+
     /// The plans the licence server sells and the tier each one unlocks: Extra Privacy (Shield)
     /// needs "privacy", which a paying user of a privacy plan must get.
     #[test]

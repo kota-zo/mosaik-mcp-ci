@@ -223,6 +223,10 @@ pub fn open(dir: PathBuf) -> Result<Core, String> {
     {
         log::warn!("data key refused: {e}");
     }
+    // Licences tied to this computer: a copied install-id and premium.json are for another one.
+    if let Some(bytes) = key.as_deref().and_then(key_bytes) {
+        omnicore::bind_install(bytes);
+    }
     let feed = Arc::new(Feed::default());
     let calls = Arc::new(CallBoard::default());
     let (raw_tx, raw_rx) = std::sync::mpsc::channel();

@@ -11,6 +11,9 @@ use serde_json::{Value, json};
 
 use crate::engine::{Engine, EngineError};
 
+/// The start of a trial refused because the licence server couldn't be asked.
+pub const TRIAL_UNREACHABLE: &str = "the trial couldn't be checked";
+
 type R<T> = Result<T, EngineError>;
 
 /// The paid features' data, by feature, and the locked chats.
@@ -220,7 +223,31 @@ impl Engine {
     }
 
     /// Takes one discovery credit: how many are left after it, or an error when none is.
+    ///
+    /// Counted here and, when this build has a licence server, there too, by the messaging
+    /// accounts connected (a fingerprint of each, never the number or the username): a new data
+    /// folder or a reset of this database doesn't give the pack again. The server unreachable, no
+    /// trial is taken (sending needs the network anyway).
     pub fn mcp_credit_take(&self, kind: McpCredit) -> R<u32> {
+        let left_here = self.credit_take_here(kind)?;
+        match self.trial_on_server(kind, "take") {
+            Ok(None) => Ok(left_here),
+            Ok(Some((true, left))) => {
+                self.credit_used_at_least(kind, kind.total().saturating_sub(left));
+                Ok(left.min(left_here))
+            }
+            Ok(Some((false, _))) => {
+                self.credit_used_at_least(kind, kind.total());
+                Err(EngineError::msg("no discovery credit left"))
+            }
+            Err(e) => {
+                self.credit_give_back_here(kind);
+                Err(EngineError::msg(format!("{TRIAL_UNREACHABLE}: {e}")))
+            }
+        }
+    }
+
+    fn credit_take_here(&self, kind: McpCredit) -> R<u32> {
         let db = self.inbox.db();
         // One statement: two calls at once can't both take the last one.
         let n = db.execute(
@@ -234,9 +261,54 @@ impl Engine {
         Ok(kind.total().saturating_sub(used.max(0) as u32))
     }
 
+    /// What the server counted, kept here so that the figures shown follow it.
+    fn credit_used_at_least(&self, kind: McpCredit, used: u32) {
+        let _ = self.inbox.db().execute(
+            "INSERT INTO mcp_credit (kind, used) VALUES (?1, ?2) ON CONFLICT (kind) DO UPDATE SET used = MAX(used, ?2)",
+            params![kind.key(), used.min(kind.total())],
+        );
+    }
+
+    fn credit_give_back_here(&self, kind: McpCredit) {
+        let _ = self.inbox.db().execute("UPDATE mcp_credit SET used = used - 1 WHERE kind=? AND used > 0", [kind.key()]);
+    }
+
     /// Gives back a credit taken for something that then failed (nothing was sent).
     pub fn mcp_credit_give_back(&self, kind: McpCredit) {
-        let _ = self.inbox.db().execute("UPDATE mcp_credit SET used = used - 1 WHERE kind=? AND used > 0", [kind.key()]);
+        self.credit_give_back_here(kind);
+        let _ = self.trial_on_server(kind, "give_back");
+    }
+
+    /// The fingerprints of the messaging accounts connected: PBKDF2 of the network and the
+    /// account's ID, so that the server can tell them apart without learning them.
+    fn trial_accounts(&self) -> Vec<String> {
+        let v: Value = self.networks().ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let mut out = vec![];
+        for n in v.as_array().into_iter().flatten() {
+            let net = n["id"].as_str().unwrap_or_default();
+            for l in n["logins"].as_array().into_iter().flatten() {
+                let id = l["id"].as_str().unwrap_or_default();
+                if id.is_empty() || id == "demo" {
+                    continue;
+                }
+                let mut k = [0u8; 32];
+                pbkdf2::pbkdf2_hmac::<sha2::Sha256>(format!("{net}:{id}").as_bytes(), b"mosaik-mcp-trial-v1", 20_000, &mut k);
+                out.push(k.iter().map(|b| format!("{b:02x}")).collect());
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// The licence server's count: `None` when this build has none, else (taken, left).
+    fn trial_on_server(&self, kind: McpCredit, op: &str) -> Result<Option<(bool, u32)>, String> {
+        if crate::server::base().is_none() {
+            return Ok(None);
+        }
+        let body = json!({ "install": crate::premium::install_id(&self.dir), "kind": kind.key(), "accounts": self.trial_accounts(), "op": op });
+        let v = self.rt.block_on(crate::premium::post("/mcp/trial", body))?;
+        Ok(Some((v["ok"].as_bool().unwrap_or(false), v["left"].as_u64().unwrap_or(0) as u32)))
     }
 
     /// Speech to text with the local model for mosaik-mcp, where it is in every tier (the app's
@@ -520,8 +592,8 @@ mod tests {
             assert!(e.paid_allowed("automations").is_ok(), "MCP Pro includes the app's Premium");
         });
         assert_eq!(McpTier::Agent.app_tier(), AppTier::Premium);
-        assert_eq!(MCP_TOOLS.len(), 30);
-        assert!(mcp_tools_table().lines().count() == 32);
+        assert_eq!(MCP_TOOLS.len(), 31);
+        assert_eq!(mcp_tools_table().lines().count(), 33);
         drop(e);
         let _ = std::fs::remove_dir_all(&dir);
     }

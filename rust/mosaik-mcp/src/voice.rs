@@ -341,6 +341,20 @@ pub fn think(dir: &Path, system: &str, turns: &[(String, String)], max_tokens: u
     crate::providers::think(&call, system, turns, max_tokens)
 }
 
+/// `think`, handed piece by piece as the model writes it (the call agent says it sentence by
+/// sentence meanwhile).
+pub fn think_stream(dir: &Path, system: &str, turns: &[(String, String)], max_tokens: u32, on: &mut dyn FnMut(&str)) -> Result<String, String> {
+    let s = Settings::load(dir);
+    if s.ai.provider.is_empty() || s.ai.provider == "off" {
+        return think(dir, system, turns, max_tokens);
+    }
+    let call = s.ai.call(&s.trusted_env, |x| x.llm_model);
+    if call.model.is_empty() || (call.key.is_none() && !matches!(call.service, "ollama" | "compatible")) {
+        return think(dir, system, turns, max_tokens);
+    }
+    crate::providers::think_stream(&call, system, turns, max_tokens, on)
+}
+
 // ---- Speech to text ----
 
 pub enum Audio<'a> {

@@ -75,6 +75,7 @@ mod inbox;
 mod instagram;
 mod older;
 mod premium;
+pub use premium::bind_install;
 mod server;
 mod store;
 mod wa;
@@ -84,7 +85,7 @@ mod transcribe;
 mod whatsapp;
 
 pub use engine::{Engine, EngineError};
-pub use engine_paid::{MCP_CALL_TRIAL_SECONDS, MCP_TOOLS, McpCredit, McpCredits, mcp_tools_table};
+pub use engine_paid::{MCP_CALL_TRIAL_SECONDS, MCP_TOOLS, McpCredit, McpCredits, TRIAL_UNREACHABLE, mcp_tools_table};
 pub use premium::{AppTier, McpTier};
 pub use inbox::ChangeListener;
 

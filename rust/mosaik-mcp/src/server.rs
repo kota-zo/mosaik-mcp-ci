@@ -688,6 +688,13 @@ impl Server {
                     let c = core.clone();
                     match blocking(move || c.engine.mcp_credit_take(kind)).await {
                         Ok(left) => taken.push((kind, left)),
+                        // The licence server couldn't count it: nothing taken, try again.
+                        Err(e) if e.to_string().contains(omnicore::TRIAL_UNREACHABLE) => {
+                            self.give_back(&taken);
+                            return Err(CallToolResult::error(vec![ContentBlock::text(crate::i18n::t(
+                                "This trial couldn't be checked with Mosaik's licence server (no connection?). Nothing was sent: try again in a moment.",
+                            ))]));
+                        }
                         // Taken meanwhile by another call: refused as used up.
                         Err(_) => {
                             self.give_back(&taken);
@@ -996,6 +1003,8 @@ pub struct CallArgs {
     pub goal: Option<String>,
     /// agent: the first sentence to say (otherwise the model makes it).
     pub first_words: Option<String>,
+    /// agent: who it answers for, said as such on the call ("Jules Martin"); default "the person I'm answering for".
+    pub speaking_for: Option<String>,
     /// agent: at most this many exchanges (default 30).
     pub max_turns: Option<usize>,
     /// start: the chat to call (`chat_id`).
@@ -1047,6 +1056,7 @@ impl CallArgs {
             greeting_on_calls_placed: self.greeting_audio.as_ref().map(|_| true),
             greeting_text: self.greeting_text.clone(),
             instructions: self.instructions.clone(),
+            speaking_for: self.speaking_for.clone().filter(|f| !f.trim().is_empty()),
             system_prompt: self.system_prompt.clone(),
             first_words: self.first_words.clone().filter(|f| !f.trim().is_empty()),
             language: self.language.clone().filter(|l| !l.is_empty()),

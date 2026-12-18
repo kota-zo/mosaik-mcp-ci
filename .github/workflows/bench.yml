@@ -1,0 +1,47 @@
+# Times the local speech to text (whisper.cpp) with its settings, on a French sentence made by
+# espeak-ng: which settings answer fastest on a call. Nothing published.
+name: Bench local speech to text
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q espeak-ng sox cmake clang libclang-dev
+          nproc; lscpu | grep "Model name"
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust/omnicore
+          shared-key: bench-linux
+      - name: Sources the engine builds on
+        run: bash tools/fetch-refs.sh
+      - name: Speech and models
+        run: |
+          mkdir -p bench
+          espeak-ng -v fr -s 165 -w bench/raw.wav "Bonjour, je voudrais prendre rendez-vous demain matin vers dix heures, c'est possible ?"
+          sox bench/raw.wav -r 16000 -c 1 -b 16 bench/fr.wav pad 0 1
+          soxi -D bench/fr.wav
+          for m in small-q5_1 base-q5_1; do curl -sSfL -o bench/ggml-$m.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-$m.bin; done
+          ls -la bench
+      - name: Bench
+        working-directory: rust/omnicore
+        run: |
+          for m in small-q5_1 base-q5_1; do
+            echo "== $m"
+            MOSAIK_BENCH_WAV=$GITHUB_WORKSPACE/bench/fr.wav MOSAIK_BENCH_MODEL=$GITHUB_WORKSPACE/bench/ggml-$m.bin MOSAIK_BENCH_FROM=0 \
+              cargo test --release -q --lib bench_whisper -- --ignored --nocapture 2>&1 | grep -E "threads|panicked|error"
+          done
