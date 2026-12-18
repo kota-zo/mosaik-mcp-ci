@@ -68,8 +68,11 @@ Les journaux vont dans `<data>/logs/daemon.log`, rotation à 5 Mo.
 
 ## 2. Réseaux
 
-Huit réseaux sont proposés par défaut (`plans.rs::NETWORKS`). LinkedIn, RCS et SMS ne le sont
-qu'avec `--experimental`.
+**Six réseaux** sont proposés dans la première version (`plans.rs::NETWORKS`) : WhatsApp, Instagram,
+Messenger, Telegram, Signal, Discord. **Snapchat et TikTok sont retirés de la première version**
+(connexion par copie de cookies seulement) et rejoignent LinkedIn, RCS et SMS derrière
+`--experimental` : absents de `get_status`, de la page, de l'aide, et leurs méthodes masquées dans
+`explore`/`mosaik_call`.
 
 | Réseau | Connexion | Lire | Écrire | Appels | État réel |
 |---|---|---|---|---|---|
@@ -127,7 +130,7 @@ Sans écran (serveur SSH) ou sans navigateur, les cookies sont demandés à la p
 ### 3.3 Page web de connexion (`connect.rs`, `webpage.rs`, `connect.html`)
 
 - `mosaik-mcp login` (sans réseau) ouvre une page locale qui montre :
-  - les 8 réseaux ;
+  - les 6 réseaux ;
   - les comptes déjà connectés ;
   - pour chaque réseau, ses étapes (QR code, code, formulaire) ;
   - un bouton « Ouvrir sur votre téléphone ». Il ne sert la page sur le réseau local qu'après

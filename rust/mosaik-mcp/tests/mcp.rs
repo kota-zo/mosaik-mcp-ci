@@ -128,9 +128,9 @@ fn tools_skill_catalog_scripts_and_plans() {
     assert_eq!(s["mosaik_plan"]["discovery_pack"]["trial_sends_left"], "15/15");
     assert!(s["mosaik_plan"]["discovery_pack"]["trial_calls_left"].as_str().unwrap().starts_with("3/3"));
     assert!(s["mosaik_plan"]["discovery_pack"]["trial_runs_left"].as_str().unwrap().starts_with("10/10"));
-    // The 8 networks of this version, not the experimental ones.
+    // The 6 networks of this version, not the experimental ones.
     let offered: Vec<&str> = s["not_connected"].as_array().unwrap().iter().map(|n| n["network"].as_str().unwrap()).collect();
-    for n in ["linkedin", "rcs", "sms"] {
+    for n in ["snapchat", "tiktok", "linkedin", "rcs", "sms"] {
         assert!(!offered.contains(&n), "{n} is experimental: {offered:?}");
     }
     assert!(s["pace"].as_str().unwrap().contains("per minute"));

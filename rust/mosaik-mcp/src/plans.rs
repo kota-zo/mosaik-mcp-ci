@@ -19,10 +19,10 @@ use serde_json::{Map, Value, json};
 // ---- The networks of this version ----
 
 /// The networks mosaik-mcp offers.
-pub const NETWORKS: [&str; 8] = ["whatsapp", "instagram", "messenger", "telegram", "signal", "discord", "snapchat", "tiktok"];
+pub const NETWORKS: [&str; 6] = ["whatsapp", "instagram", "messenger", "telegram", "signal", "discord"];
 
-/// In beta on the phone, not ready here: only with `--experimental` (or MOSAIK_MCP_EXPERIMENTAL=1).
-pub const EXPERIMENTAL_NETWORKS: [&str; 3] = ["linkedin", "rcs", "sms"];
+/// Not ready here (sign-in by copied cookies, or in beta on the phone): only with `--experimental` (or MOSAIK_MCP_EXPERIMENTAL=1).
+pub const EXPERIMENTAL_NETWORKS: [&str; 5] = ["snapchat", "tiktok", "linkedin", "rcs", "sms"];
 
 static EXPERIMENTAL: AtomicBool = AtomicBool::new(false);
 
@@ -174,7 +174,7 @@ fn hidden_method(m: &str) -> bool {
         || m.starts_with("send_paid_")
         || m.starts_with("set_paid_")
         || matches!(m, "set_lab" | "keeper_busy" | "track_analytics" | "server_popups")
-        || (m.starts_with("sms_") && !experimental())
+        || ((m.starts_with("sms_") || m.starts_with("snap_") || m.starts_with("snapchat_") || m.starts_with("tiktok_") || m.starts_with("linkedin_")) && !experimental())
 }
 
 /// What an engine method needs (`args`: its arguments).
@@ -328,8 +328,8 @@ pub fn what(tool: &str, args: &Map<String, Value>) -> String {
 // ---- What the user is told ----
 
 /// The plans, as the CLI and the plan tool show them.
-pub const OFFER: &str = "Free (0 €, personal non-commercial use): reading, search, media and local transcription with no limit on the 8 networks, 1 account per network, plus a discovery pack without card or account: 15 trial sends, 3 trial calls of 90 s, 10 runs over HTTP or the REST API. \
-MCP Pro (12 €/month or 120 €/year, 7 days free): everything that writes on the 8 networks without limit, up to 3 accounts per network, Ghost Mode, scheduled messages, voice notes, the MCP over HTTP, scoped tokens and the audit log; Mosaik App Premium included. \
+pub const OFFER: &str = "Free (0 €, personal non-commercial use): reading, search, media and local transcription with no limit on the 6 networks, 1 account per network, plus a discovery pack without card or account: 15 trial sends, 3 trial calls of 90 s, 10 runs over HTTP or the REST API. \
+MCP Pro (12 €/month or 120 €/year, 7 days free): everything that writes on the 6 networks without limit, up to 3 accounts per network, Ghost Mode, scheduled messages, voice notes, the MCP over HTTP, scoped tokens and the audit log; Mosaik App Premium included. \
 MCP Agent (25 €/month or 240 €/year, 7 days free): MCP Pro, plus unlimited accounts, calls (normal length), automations that run (timed rules, keywords, away, auto-reactions, agent queue, webhooks to n8n, Make or Zapier), broadcasts, the REST API and Rhai scripts; Mosaik App Premium included.";
 
 /// The plan to buy for a tier (monthly; the CLI asks monthly or yearly).
@@ -477,9 +477,9 @@ mod tests {
         assert_eq!(Via::parse(Via::Remote.as_str()), Via::Remote);
     }
 
-    /// The 8 networks by default; LinkedIn, RCS and SMS only with --experimental.
+    /// The 6 networks by default; Snapchat, TikTok, LinkedIn, RCS and SMS only with --experimental.
     #[test]
-    fn eight_networks_unless_experimental() {
+    fn six_networks_unless_experimental() {
         set_experimental(false);
         for n in NETWORKS {
             assert!(network_refused(n).is_none(), "{n}");
@@ -488,7 +488,10 @@ mod tests {
             assert!(network_refused(n).is_some(), "{n}");
         }
         assert_eq!(method_need("sms_open", &Value::Null), Need::Hidden);
+        assert_eq!(method_need("tiktok_feed", &Value::Null), Need::Hidden);
+        assert_eq!(method_need("snapchat_stories", &Value::Null), Need::Hidden);
         set_experimental(true);
+        assert_eq!(method_need("tiktok_feed", &Value::Null), Need::Open);
         assert!(network_refused("linkedin").is_none());
         assert_ne!(method_need("sms_open", &Value::Null), Need::Hidden);
         set_experimental(false);

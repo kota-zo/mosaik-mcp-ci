@@ -1,6 +1,6 @@
 # mosaik-mcp
 
-**Your WhatsApp, Instagram, Messenger, Telegram, Signal, Discord, Snapchat and TikTok, for AI
+**Your WhatsApp, Instagram, Messenger, Telegram, Signal and Discord, for AI
 agents.** One MCP server, one binary, no cloud: it links this computer to your accounts as a
 device, the way the [Mosaik](https://github.com/kota-zo/Mosaik) app does, with the same engine.
 
@@ -46,8 +46,8 @@ week?"*, *"Tell Marie I'm 10 minutes late"*, *"Mute every group I'm in"*.
 
 | Plan | Price | What it gives |
 |---|---|---|
-| Free | 0 € (personal, non-commercial use) | Reading, search, summaries, media and local transcription **with no limit** on the 8 networks, all the history, 1 account per network; plus a discovery pack, without card or account: 15 trial sends, 3 trial calls of 90 s, 10 runs over HTTP or the REST API |
-| MCP Pro | 12 €/month or 120 €/year | Everything that writes, on the 8 networks (messages, files, edits, deletions, forwards, reactions, polls, stories and statuses, chat settings, scheduled messages), up to 3 accounts per network, voice notes sent, Ghost Mode, the MCP over HTTP (`/mcp`), tokens limited to some tools, networks or chats, the audit log |
+| Free | 0 € (personal, non-commercial use) | Reading, search, summaries, media and local transcription **with no limit** on the 6 networks, all the history, 1 account per network; plus a discovery pack, without card or account: 15 trial sends, 3 trial calls of 90 s, 10 runs over HTTP or the REST API |
+| MCP Pro | 12 €/month or 120 €/year | Everything that writes, on the 6 networks (messages, files, edits, deletions, forwards, reactions, polls, stories and statuses, chat settings, scheduled messages), up to 3 accounts per network, voice notes sent, Ghost Mode, the MCP over HTTP (`/mcp`), tokens limited to some tools, networks or chats, the audit log |
 | MCP Agent | 25 €/month or 240 €/year | MCP Pro, plus unlimited accounts, voice calls of normal length (WhatsApp, Telegram, Instagram, Discord; Messenger calls ring but can't be answered or placed yet), automations that run (timed rules, keywords, away replies, automatic reactions, agent queue, webhooks to n8n, Make or Zapier), broadcasts, the REST API (`/v1/chats`, `/v1/events`…, with OpenAPI) and Rhai scripts |
 | Commercial / OEM | from 149 €/month, on quote | Agencies and companies deploying or reselling it for others: [COMMERCIAL.md](../../COMMERCIAL.md) |
 
@@ -155,7 +155,7 @@ pack, once per install):
 The agent is told the pace networks accept from a person, gets a `pace_note` when it goes
 faster, and send limits per network stop it before a ban (see below).
 
-LinkedIn, RCS and SMS are in beta and off by default: `--experimental` (or
+Snapchat, TikTok, LinkedIn, RCS and SMS are in beta and off by default: `--experimental` (or
 `MOSAIK_MCP_EXPERIMENTAL=1`) shows them, with no promise that they work.
 
 ## Signing in
@@ -172,7 +172,7 @@ Ask your assistant to connect a network, or run `mosaik-mcp login <network>`:
   Chromium, Edge or Brave is found by itself (`MOSAIK_MCP_BROWSER=<path>` names one); with no
   browser or no display, the session's cookies are asked instead (`MOSAIK_MCP_NO_BROWSER=1`
   forces that).
-- Snapchat and TikTok: you sign in on the network's web page in your own browser, then copy
+- Snapchat and TikTok (only with `--experimental`): you sign in on the network's web page in your own browser, then copy
   the session's cookies it lists (DevTools → Application → Cookies). The Mosaik app signs in to
   them more simply.
 

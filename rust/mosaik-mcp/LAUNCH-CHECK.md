@@ -10,14 +10,14 @@ npx -y mosaik-mcp setup
 ```
 
 - [ ] Tous les textes sont dans la langue du système (essayez aussi une fois avec `LANG=en_US.UTF-8`).
-- [ ] « Connecter vos comptes. Où ? » → **navigateur** : la page s'ouvre et liste les 8 réseaux.
+- [ ] « Connecter vos comptes. Où ? » → **navigateur** : la page s'ouvre et liste les 6 réseaux (sans Snapchat ni TikTok).
 - [ ] Le bouton « Ouvrir cette page sur votre téléphone » n'affiche un QR code qu'après un clic,
       et un clic sur le QR code l'agrandit.
 - [ ] WhatsApp par code d'association : le code s'affiche. Une fois tapé sur le téléphone, la page
       et le terminal disent « ✓ Connecté à WhatsApp (votre nom) ».
 - [ ] « Connecter un autre compte » ramène la liste, avec ✓ à côté de WhatsApp.
-- [ ] Instagram : la méthode s'appelle « Cookies de session (copiés depuis votre navigateur) » et
-      la page demande les cookies, les facultatifs marqués comme tels. Aucune impasse.
+- [ ] Instagram : une fenêtre Chrome s'ouvre sur instagram.com ; connectez-vous normalement, elle se
+      ferme seule et la page affiche « ✓ Connecté à Instagram (votre nom) ».
 - [ ] Entrée dans le terminal : le bilan liste les comptes par nom, les applis où c'est ajouté et
       la commande `mosaik-mcp`.
 

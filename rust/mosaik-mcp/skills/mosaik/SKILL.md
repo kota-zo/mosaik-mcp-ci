@@ -1,6 +1,6 @@
 ---
 name: mosaik
-description: Read, search and answer the user's messages on WhatsApp, Instagram, Messenger, Telegram, Signal, Discord, Snapchat and TikTok through the Mosaik MCP server; connect accounts; and reach every other Mosaik feature (groups, polls, scheduling, stories, ghost mode…). Use whenever the user talks about their messages, chats, DMs, inbox or one of these networks.
+description: Read, search and answer the user's messages on WhatsApp, Instagram, Messenger, Telegram, Signal and Discord through the Mosaik MCP server; connect accounts; and reach every other Mosaik feature (groups, polls, scheduling, stories, ghost mode…). Use whenever the user talks about their messages, chats, DMs, inbox or one of these networks.
 ---
 
 # Mosaik: the user's messaging networks
@@ -75,12 +75,12 @@ Nothing connected yet (`get_status` says so): ask the user which network, then `
 - **Signal**: a QR code to scan from Signal → Settings → Linked devices. Show it in a code
   block exactly as returned (it is also attached as an image); it changes about every minute,
   `login_status` returns the new one.
-- **Instagram, Discord**: username/email and password, then the 2FA code if asked.
-- **Messenger**: `login_start` opens messenger.com in a browser window on the user's computer
+- **Discord**: username/email and password, then the 2FA code if asked.
+- **Instagram, Messenger**: `login_start` opens instagram.com or messenger.com in a browser window on the user's computer
   (its result says `browser_open: true`). Tell them to sign in there as usual, then call
   `login_status`: it waits, and the window closes by itself. Ask for cookies only if no window
   could open (no browser or no display: the step then lists them).
-- **Snapchat, TikTok**: the step lists the session cookies to copy from a browser where the user
+- **Snapchat, TikTok** (only with `--experimental`): the step lists the session cookies to copy from a browser where the user
   is signed in to the network's web page (DevTools → Application → Cookies). Explain it simply;
   the Mosaik app signs in to them more simply.
 - Accounts per network: Free 1, MCP Pro 3, MCP Agent unlimited.
@@ -93,10 +93,10 @@ quickly: continue as soon as they answer.
 `get_status` shows this install's plan (`mosaik_plan`) and, on Free, the discovery pack left.
 
 - **Free** (0 €, personal non-commercial use): reading, search, summaries, media and voice to
-  text on this computer **with no limit** on the 8 networks, all the history, one account per
+  text on this computer **with no limit** on the 6 networks, all the history, one account per
   network; and a discovery pack, without card or account: 15 trial sends (messages, files,
   reactions, any write), 3 trial calls of 90 s, 10 runs over HTTP or the REST API.
-- **MCP Pro** (12 €/month or 120 €/year): everything that writes on the 8 networks, up to 3
+- **MCP Pro** (12 €/month or 120 €/year): everything that writes on the 6 networks, up to 3
   accounts per network, voice notes sent, Ghost Mode, scheduled messages and reminders, the MCP
   over HTTP, tokens limited to some tools, networks or chats, the audit log.
 - **MCP Agent** (25 €/month or 240 €/year): MCP Pro, plus unlimited accounts, calls of normal

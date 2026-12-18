@@ -593,7 +593,7 @@ impl Server {
         if let Err(no) = crate::guard::outside_data(&self.data_dir(), &Value::Object(if name == "explore" { Map::new() } else { args.clone() })) {
             return CallToolResult::error(vec![ContentBlock::text(no)]);
         }
-        // The networks of this version (LinkedIn, RCS, SMS only with --experimental).
+        // The networks of this version (Snapchat, TikTok, LinkedIn, RCS, SMS only with --experimental).
         if let Some(net) = args.get("network").and_then(Value::as_str)
             && let Some(no) = crate::plans::network_refused(net)
         {
@@ -857,7 +857,7 @@ impl Server {
 
 #[derive(Deserialize, JsonSchema)]
 pub struct ListChats {
-    /// Only this network: whatsapp, instagram, messenger, telegram, signal, discord, snapchat, tiktok. Omit for all.
+    /// Only this network: whatsapp, instagram, messenger, telegram, signal, discord (snapchat, tiktok with --experimental). Omit for all.
     pub network: Option<String>,
     /// Only chats with unread messages.
     pub unread_only: Option<bool>,
@@ -1174,7 +1174,7 @@ pub struct Stories {
 
 #[derive(Deserialize, JsonSchema)]
 pub struct LoginStart {
-    /// whatsapp, instagram, messenger, telegram, signal, discord, snapchat, tiktok.
+    /// whatsapp, instagram, messenger, telegram, signal, discord (snapchat, tiktok with --experimental).
     pub network: String,
     /// The sign-in method, from get_status's `methods` for the network. Omit for the recommended one (WhatsApp: a pairing code typed on the phone; "qr" for a QR code).
     pub method: Option<String>,
@@ -1312,7 +1312,7 @@ impl Server {
         let mut available = vec![];
         for n in networks.as_array().into_iter().flatten() {
             let id = n["id"].as_str().unwrap_or_default();
-            // LinkedIn, RCS and SMS: only with --experimental.
+            // Snapchat, TikTok, LinkedIn, RCS and SMS: only with --experimental.
             if !crate::plans::network_offered(id) {
                 continue;
             }

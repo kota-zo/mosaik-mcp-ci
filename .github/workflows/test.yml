@@ -40,6 +40,13 @@ jobs:
           [ -e "$py/python3.exe" ] || cp "$py/python.exe" "$py/python3.exe"
           choco install -y --no-progress nasm
           echo "C:\Program Files\NASM" >> "$GITHUB_PATH"
+          # libsqlite3-sys's build stops on a Windows host without OpenSSL, even though SQLCipher
+          # uses the engine's own crypto (.cargo/config.toml): OpenSSL is only there for that
+          # check, and the program must not depend on it (checked below).
+          choco install -y --no-progress openssl
+          for d in "C:\Program Files\OpenSSL-Win64" "C:\Program Files\OpenSSL"; do
+            if [ -d "$d/include" ]; then echo "OPENSSL_DIR=$d" >> "$GITHUB_ENV"; echo "found $d"; break; fi
+          done
 
       - name: Rust
         run: |
@@ -75,3 +82,17 @@ jobs:
           "$bin" --help | head -5
           MOSAIK_MCP_LANG=fr "$bin" --data-dir "$d" tool get_status '{}' | head -c 2000
           "$bin" --data-dir "$d" doctor | head -40
+
+      - name: No OpenSSL in the program (Windows)
+        if: matrix.platform == 'win32-x64'
+        working-directory: rust/mosaik-mcp
+        run: |
+          pip install -q pefile
+          python - <<'P'
+          import pefile
+          pe = pefile.PE("target/debug/mosaik-mcp.exe")
+          dlls = sorted(e.dll.decode().lower() for e in pe.DIRECTORY_ENTRY_IMPORT)
+          print("imports:", ", ".join(dlls))
+          bad = [d for d in dlls if "crypto" in d or "ssl" in d]
+          assert not bad, f"depends on OpenSSL: {bad}"
+          P

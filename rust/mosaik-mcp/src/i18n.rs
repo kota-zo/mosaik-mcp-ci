@@ -249,12 +249,12 @@ pub fn help() -> &'static str {
 }
 
 const HELP: [&str; 6] = [
-    "mosaik-mcp: your WhatsApp, Instagram, Messenger, Telegram, Signal, Discord, Snapchat and TikTok for AI agents.
+    "mosaik-mcp: your WhatsApp, Instagram, Messenger, Telegram, Signal and Discord for AI agents.
 
 Usage:
   mosaik-mcp                         MCP server on stdio (what AI apps launch)
   mosaik-mcp login <network> [method]  connect an account in this terminal (whatsapp, instagram, messenger, telegram, signal,
-                                     discord, snapchat, tiktok)
+                                     discord)
   mosaik-mcp status                  your accounts and their state
   mosaik-mcp chats [network]         the latest chats
   mosaik-mcp call <method> [json]    any engine method, e.g. call set_muted '{\"room_id\":\"…\",\"until\":-1}'
@@ -302,18 +302,18 @@ Options:
   --tools <profile>  the tools the AI gets, to keep its context small: read, chat, calls, full (default),
                      or tool names (a,b,c); also MOSAIK_MCP_TOOLS, or /mcp?tools=… over HTTP
   --data-dir <dir>   where the engine keeps its data (default: your data folder / mosaik-mcp; or MOSAIK_MCP_DATA)
-  --experimental     also LinkedIn, RCS and SMS (beta, off by default; or MOSAIK_MCP_EXPERIMENTAL=1)
+  --experimental     also Snapchat, TikTok, LinkedIn, RCS and SMS (beta, off by default; or MOSAIK_MCP_EXPERIMENTAL=1)
 
 Language: the system's language (English, French, German, Spanish, Italian, Portuguese); MOSAIK_MCP_LANG=en to choose.
 Add it to Claude Code:  claude mcp add mosaik -- mosaik-mcp
 More: https://github.com/kota-zo/Mosaik · Help: https://discord.gg/Nzz67Vp6ZQ (paste the report from mosaik-mcp doctor)",
     // fr
-    "mosaik-mcp : vos WhatsApp, Instagram, Messenger, Telegram, Signal, Discord, Snapchat et TikTok pour les agents IA.
+    "mosaik-mcp : vos WhatsApp, Instagram, Messenger, Telegram, Signal et Discord pour les agents IA.
 
 Utilisation :
   mosaik-mcp                         serveur MCP sur stdio (ce que lancent les applis d'IA)
   mosaik-mcp login <network> [method]  connecter un compte dans ce terminal (whatsapp, instagram, messenger, telegram, signal,
-                                     discord, snapchat, tiktok)
+                                     discord)
   mosaik-mcp status                  vos comptes et leur état
   mosaik-mcp chats [network]         les dernières discussions
   mosaik-mcp call <method> [json]    n'importe quelle méthode du moteur, ex. call set_muted '{\"room_id\":\"…\",\"until\":-1}'
@@ -361,18 +361,18 @@ Options :
   --tools <profile>  les outils donnés à l'IA, pour garder son contexte léger : read, chat, calls, full (par défaut),
                      ou des noms d'outils (a,b,c) ; aussi MOSAIK_MCP_TOOLS, ou /mcp?tools=… en HTTP
   --data-dir <dir>   où le moteur garde ses données (par défaut : votre dossier de données / mosaik-mcp ; ou MOSAIK_MCP_DATA)
-  --experimental     aussi LinkedIn, RCS et SMS (bêta, désactivés par défaut ; ou MOSAIK_MCP_EXPERIMENTAL=1)
+  --experimental     aussi Snapchat, TikTok, LinkedIn, RCS et SMS (bêta, désactivés par défaut ; ou MOSAIK_MCP_EXPERIMENTAL=1)
 
 Langue : celle du système (anglais, français, allemand, espagnol, italien, portugais) ; MOSAIK_MCP_LANG=fr pour la choisir.
 L'ajouter à Claude Code :  claude mcp add mosaik -- mosaik-mcp
 Plus : https://github.com/kota-zo/Mosaik · Aide : https://discord.gg/Nzz67Vp6ZQ (collez le rapport de mosaik-mcp doctor)",
     // de
-    "mosaik-mcp: dein WhatsApp, Instagram, Messenger, Telegram, Signal, Discord, Snapchat und TikTok für KI-Agenten.
+    "mosaik-mcp: dein WhatsApp, Instagram, Messenger, Telegram, Signal und Discord für KI-Agenten.
 
 Verwendung:
   mosaik-mcp                         MCP-Server auf stdio (das starten KI-Apps)
   mosaik-mcp login <network> [method]  ein Konto in diesem Terminal verbinden (whatsapp, instagram, messenger, telegram, signal,
-                                     discord, snapchat, tiktok)
+                                     discord)
   mosaik-mcp status                  deine Konten und ihr Zustand
   mosaik-mcp chats [network]         die neuesten Chats
   mosaik-mcp call <method> [json]    jede Methode der Engine, z. B. call set_muted '{\"room_id\":\"…\",\"until\":-1}'
@@ -420,18 +420,18 @@ Optionen:
   --tools <profile>  die Werkzeuge der KI, damit ihr Kontext klein bleibt: read, chat, calls, full (Standard),
                      oder Werkzeugnamen (a,b,c); auch MOSAIK_MCP_TOOLS, oder /mcp?tools=… über HTTP
   --data-dir <dir>   wo die Engine ihre Daten ablegt (Standard: dein Datenordner / mosaik-mcp; oder MOSAIK_MCP_DATA)
-  --experimental     auch LinkedIn, RCS und SMS (Beta, standardmäßig aus; oder MOSAIK_MCP_EXPERIMENTAL=1)
+  --experimental     auch Snapchat, TikTok, LinkedIn, RCS und SMS (Beta, standardmäßig aus; oder MOSAIK_MCP_EXPERIMENTAL=1)
 
 Sprache: die des Systems (Englisch, Französisch, Deutsch, Spanisch, Italienisch, Portugiesisch); MOSAIK_MCP_LANG=de zum Wählen.
 Zu Claude Code hinzufügen:  claude mcp add mosaik -- mosaik-mcp
 Mehr: https://github.com/kota-zo/Mosaik · Hilfe: https://discord.gg/Nzz67Vp6ZQ (füge den Bericht von mosaik-mcp doctor ein)",
     // es
-    "mosaik-mcp: tu WhatsApp, Instagram, Messenger, Telegram, Signal, Discord, Snapchat y TikTok para agentes de IA.
+    "mosaik-mcp: tu WhatsApp, Instagram, Messenger, Telegram, Signal y Discord para agentes de IA.
 
 Uso:
   mosaik-mcp                         servidor MCP en stdio (lo que lanzan las apps de IA)
   mosaik-mcp login <network> [method]  conectar una cuenta en esta terminal (whatsapp, instagram, messenger, telegram, signal,
-                                     discord, snapchat, tiktok)
+                                     discord)
   mosaik-mcp status                  tus cuentas y su estado
   mosaik-mcp chats [network]         los últimos chats
   mosaik-mcp call <method> [json]    cualquier método del motor, p. ej. call set_muted '{\"room_id\":\"…\",\"until\":-1}'
@@ -479,18 +479,18 @@ Opciones:
   --tools <profile>  las herramientas que recibe la IA, para mantener su contexto pequeño: read, chat, calls, full (por defecto),
                      o nombres de herramientas (a,b,c); también MOSAIK_MCP_TOOLS, o /mcp?tools=… por HTTP
   --data-dir <dir>   dónde guarda el motor sus datos (por defecto: tu carpeta de datos / mosaik-mcp; o MOSAIK_MCP_DATA)
-  --experimental     también LinkedIn, RCS y SMS (beta, desactivados por defecto; o MOSAIK_MCP_EXPERIMENTAL=1)
+  --experimental     también Snapchat, TikTok, LinkedIn, RCS y SMS (beta, desactivados por defecto; o MOSAIK_MCP_EXPERIMENTAL=1)
 
 Idioma: el del sistema (inglés, francés, alemán, español, italiano, portugués); MOSAIK_MCP_LANG=es para elegirlo.
 Añadirlo a Claude Code:  claude mcp add mosaik -- mosaik-mcp
 Más: https://github.com/kota-zo/Mosaik · Ayuda: https://discord.gg/Nzz67Vp6ZQ (pega el informe de mosaik-mcp doctor)",
     // it
-    "mosaik-mcp: il tuo WhatsApp, Instagram, Messenger, Telegram, Signal, Discord, Snapchat e TikTok per gli agenti IA.
+    "mosaik-mcp: il tuo WhatsApp, Instagram, Messenger, Telegram, Signal e Discord per gli agenti IA.
 
 Uso:
   mosaik-mcp                         server MCP su stdio (ciò che avviano le app di IA)
   mosaik-mcp login <network> [method]  collegare un account in questo terminale (whatsapp, instagram, messenger, telegram, signal,
-                                     discord, snapchat, tiktok)
+                                     discord)
   mosaik-mcp status                  i tuoi account e il loro stato
   mosaik-mcp chats [network]         le chat più recenti
   mosaik-mcp call <method> [json]    qualsiasi metodo del motore, es. call set_muted '{\"room_id\":\"…\",\"until\":-1}'
@@ -538,18 +538,18 @@ Opzioni:
   --tools <profile>  gli strumenti dati all'IA, per tenere piccolo il suo contesto: read, chat, calls, full (predefinito),
                      o nomi di strumenti (a,b,c); anche MOSAIK_MCP_TOOLS, o /mcp?tools=… via HTTP
   --data-dir <dir>   dove il motore tiene i suoi dati (predefinito: la tua cartella dati / mosaik-mcp; o MOSAIK_MCP_DATA)
-  --experimental     anche LinkedIn, RCS e SMS (beta, disattivati per impostazione predefinita; o MOSAIK_MCP_EXPERIMENTAL=1)
+  --experimental     anche Snapchat, TikTok, LinkedIn, RCS e SMS (beta, disattivati per impostazione predefinita; o MOSAIK_MCP_EXPERIMENTAL=1)
 
 Lingua: quella del sistema (inglese, francese, tedesco, spagnolo, italiano, portoghese); MOSAIK_MCP_LANG=it per sceglierla.
 Aggiungerlo a Claude Code:  claude mcp add mosaik -- mosaik-mcp
 Altro: https://github.com/kota-zo/Mosaik · Aiuto: https://discord.gg/Nzz67Vp6ZQ (incolla il rapporto di mosaik-mcp doctor)",
     // pt
-    "mosaik-mcp: seu WhatsApp, Instagram, Messenger, Telegram, Signal, Discord, Snapchat e TikTok para agentes de IA.
+    "mosaik-mcp: seu WhatsApp, Instagram, Messenger, Telegram, Signal e Discord para agentes de IA.
 
 Uso:
   mosaik-mcp                         servidor MCP em stdio (o que os apps de IA iniciam)
   mosaik-mcp login <network> [method]  conectar uma conta neste terminal (whatsapp, instagram, messenger, telegram, signal,
-                                     discord, snapchat, tiktok)
+                                     discord)
   mosaik-mcp status                  suas contas e o estado delas
   mosaik-mcp chats [network]         as conversas mais recentes
   mosaik-mcp call <method> [json]    qualquer método do motor, ex. call set_muted '{\"room_id\":\"…\",\"until\":-1}'
@@ -597,7 +597,7 @@ Opções:
   --tools <profile>  as ferramentas que a IA recebe, para manter o contexto dela pequeno: read, chat, calls, full (padrão),
                      ou nomes de ferramentas (a,b,c); também MOSAIK_MCP_TOOLS, ou /mcp?tools=… via HTTP
   --data-dir <dir>   onde o motor guarda os dados (padrão: sua pasta de dados / mosaik-mcp; ou MOSAIK_MCP_DATA)
-  --experimental     também LinkedIn, RCS e SMS (beta, desativados por padrão; ou MOSAIK_MCP_EXPERIMENTAL=1)
+  --experimental     também Snapchat, TikTok, LinkedIn, RCS e SMS (beta, desativados por padrão; ou MOSAIK_MCP_EXPERIMENTAL=1)
 
 Idioma: o do sistema (inglês, francês, alemão, espanhol, italiano, português); MOSAIK_MCP_LANG=pt para escolher.
 Adicionar ao Claude Code:  claude mcp add mosaik -- mosaik-mcp
@@ -656,18 +656,18 @@ const TABLE: &[(&str, [&str; 5])] = &[
     // main.rs: upgrade
     ("mosaik-mcp plans (this computer: {})", ["Offres mosaik-mcp (cet ordinateur : {})", "mosaik-mcp-Tarife (dieser Computer: {})", "Planes de mosaik-mcp (este ordenador: {})", "Piani mosaik-mcp (questo computer: {})", "Planos do mosaik-mcp (este computador: {})"]),
     ("A payment page for {} is already open. Open it again?", ["Une page de paiement pour {} est déjà ouverte. La rouvrir ?", "Eine Zahlungsseite für {} ist bereits offen. Erneut öffnen?", "Ya hay una página de pago abierta para {}. ¿Abrirla de nuevo?", "Una pagina di pagamento per {} è già aperta. Riaprirla?", "Já existe uma página de pagamento aberta para {}. Abrir de novo?"]),
-    ("  Free       0 €: reading, search, media and local transcription with no limit on the 8 networks,\n             1 account per network; discovery pack: 15 trial sends, 3 trial calls of 90 s,\n             10 runs over HTTP / REST API",
-     ["  Free       0 € : lecture, recherche, médias et transcription locale sans limite sur les 8 réseaux,\n             1 compte par réseau ; pack découverte : 15 envois d'essai, 3 appels d'essai de 90 s,\n             10 déclenchements par HTTP / API REST",
-      "  Free       0 €: Lesen, Suche, Medien und lokale Transkription ohne Limit in den 8 Netzwerken,\n             1 Konto pro Netzwerk; Startpaket: 15 Test-Nachrichten, 3 Testanrufe von je 90 s,\n             10 Läufe über HTTP / REST-API",
-      "  Free       0 €: lectura, búsqueda, multimedia y transcripción local sin límite en las 8 redes,\n             1 cuenta por red; pack de descubrimiento: 15 envíos de prueba, 3 llamadas de prueba de 90 s,\n             10 ejecuciones por HTTP / API REST",
-      "  Free       0 €: lettura, ricerca, media e trascrizione locale senza limiti sulle 8 reti,\n             1 account per rete; pacchetto di prova: 15 invii di prova, 3 chiamate di prova da 90 s,\n             10 esecuzioni via HTTP / API REST",
-      "  Free       0 €: leitura, busca, mídia e transcrição local sem limite nas 8 redes,\n             1 conta por rede; pacote de descoberta: 15 envios de teste, 3 chamadas de teste de 90 s,\n             10 execuções via HTTP / API REST"]),
-    ("  MCP Pro    12 €/month or 120 €/year: everything that sends or changes something on the 8 networks,\n             3 accounts per network, Ghost Mode, scheduled messages, voice notes, the MCP over HTTP,\n             scoped tokens, audit log",
-     ["  MCP Pro    12 €/mois ou 120 €/an : tout ce qui envoie ou modifie quelque chose sur les 8 réseaux,\n             3 comptes par réseau, mode fantôme, messages programmés, messages vocaux, le MCP en HTTP,\n             jetons limités, journal d'audit",
-      "  MCP Pro    12 €/Monat oder 120 €/Jahr: alles, was in den 8 Netzwerken sendet oder etwas ändert,\n             3 Konten pro Netzwerk, Geistermodus, geplante Nachrichten, Sprachnachrichten, der MCP über HTTP,\n             beschränkte Tokens, Audit-Log",
-      "  MCP Pro    12 €/mes o 120 €/año: todo lo que envía o cambia algo en las 8 redes,\n             3 cuentas por red, modo fantasma, mensajes programados, notas de voz, el MCP por HTTP,\n             tokens limitados, registro de auditoría",
-      "  MCP Pro    12 €/mese o 120 €/anno: tutto ciò che invia o modifica qualcosa sulle 8 reti,\n             3 account per rete, modalità fantasma, messaggi programmati, messaggi vocali, il MCP via HTTP,\n             token limitati, registro di audit",
-      "  MCP Pro    12 €/mês ou 120 €/ano: tudo o que envia ou altera algo nas 8 redes,\n             3 contas por rede, modo fantasma, mensagens agendadas, mensagens de voz, o MCP via HTTP,\n             tokens limitados, registro de auditoria"]),
+    ("  Free       0 €: reading, search, media and local transcription with no limit on the 6 networks,\n             1 account per network; discovery pack: 15 trial sends, 3 trial calls of 90 s,\n             10 runs over HTTP / REST API",
+     ["  Free       0 € : lecture, recherche, médias et transcription locale sans limite sur les 6 réseaux,\n             1 compte par réseau ; pack découverte : 15 envois d'essai, 3 appels d'essai de 90 s,\n             10 déclenchements par HTTP / API REST",
+      "  Free       0 €: Lesen, Suche, Medien und lokale Transkription ohne Limit in den 6 Netzwerken,\n             1 Konto pro Netzwerk; Startpaket: 15 Test-Nachrichten, 3 Testanrufe von je 90 s,\n             10 Läufe über HTTP / REST-API",
+      "  Free       0 €: lectura, búsqueda, multimedia y transcripción local sin límite en las 6 redes,\n             1 cuenta por red; pack de descubrimiento: 15 envíos de prueba, 3 llamadas de prueba de 90 s,\n             10 ejecuciones por HTTP / API REST",
+      "  Free       0 €: lettura, ricerca, media e trascrizione locale senza limiti sulle 6 reti,\n             1 account per rete; pacchetto di prova: 15 invii di prova, 3 chiamate di prova da 90 s,\n             10 esecuzioni via HTTP / API REST",
+      "  Free       0 €: leitura, busca, mídia e transcrição local sem limite nas 6 redes,\n             1 conta por rede; pacote de descoberta: 15 envios de teste, 3 chamadas de teste de 90 s,\n             10 execuções via HTTP / API REST"]),
+    ("  MCP Pro    12 €/month or 120 €/year: everything that sends or changes something on the 6 networks,\n             3 accounts per network, Ghost Mode, scheduled messages, voice notes, the MCP over HTTP,\n             scoped tokens, audit log",
+     ["  MCP Pro    12 €/mois ou 120 €/an : tout ce qui envoie ou modifie quelque chose sur les 6 réseaux,\n             3 comptes par réseau, mode fantôme, messages programmés, messages vocaux, le MCP en HTTP,\n             jetons limités, journal d'audit",
+      "  MCP Pro    12 €/Monat oder 120 €/Jahr: alles, was in den 6 Netzwerken sendet oder etwas ändert,\n             3 Konten pro Netzwerk, Geistermodus, geplante Nachrichten, Sprachnachrichten, der MCP über HTTP,\n             beschränkte Tokens, Audit-Log",
+      "  MCP Pro    12 €/mes o 120 €/año: todo lo que envía o cambia algo en las 6 redes,\n             3 cuentas por red, modo fantasma, mensajes programados, notas de voz, el MCP por HTTP,\n             tokens limitados, registro de auditoría",
+      "  MCP Pro    12 €/mese o 120 €/anno: tutto ciò che invia o modifica qualcosa sulle 6 reti,\n             3 account per rete, modalità fantasma, messaggi programmati, messaggi vocali, il MCP via HTTP,\n             token limitati, registro di audit",
+      "  MCP Pro    12 €/mês ou 120 €/ano: tudo o que envia ou altera algo nas 6 redes,\n             3 contas por rede, modo fantasma, mensagens agendadas, mensagens de voz, o MCP via HTTP,\n             tokens limitados, registro de auditoria"]),
     ("  MCP Agent  25 €/month or 240 €/year: MCP Pro + unlimited accounts, calls, automations that run,\n             webhooks (n8n, Make, Zapier), broadcasts, the REST API, Rhai scripts",
      ["  MCP Agent  25 €/mois ou 240 €/an : MCP Pro + comptes illimités, appels, automatisations qui s'exécutent,\n             webhooks (n8n, Make, Zapier), diffusions, l'API REST, scripts Rhai",
       "  MCP Agent  25 €/Monat oder 240 €/Jahr: MCP Pro + unbegrenzte Konten, Anrufe, laufende Automationen,\n             Webhooks (n8n, Make, Zapier), Broadcasts, die REST-API, Rhai-Skripte",

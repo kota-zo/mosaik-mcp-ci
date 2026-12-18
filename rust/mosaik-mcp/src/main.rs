@@ -559,8 +559,8 @@ fn upgrade(dir: PathBuf, rest: &[String]) -> i32 {
         }
     }
     if url.is_empty() {
-        println!("{}", i18n::t("  Free       0 €: reading, search, media and local transcription with no limit on the 8 networks,\n             1 account per network; discovery pack: 15 trial sends, 3 trial calls of 90 s,\n             10 runs over HTTP / REST API"));
-        println!("{}", i18n::t("  MCP Pro    12 €/month or 120 €/year: everything that sends or changes something on the 8 networks,\n             3 accounts per network, Ghost Mode, scheduled messages, voice notes, the MCP over HTTP,\n             scoped tokens, audit log"));
+        println!("{}", i18n::t("  Free       0 €: reading, search, media and local transcription with no limit on the 6 networks,\n             1 account per network; discovery pack: 15 trial sends, 3 trial calls of 90 s,\n             10 runs over HTTP / REST API"));
+        println!("{}", i18n::t("  MCP Pro    12 €/month or 120 €/year: everything that sends or changes something on the 6 networks,\n             3 accounts per network, Ghost Mode, scheduled messages, voice notes, the MCP over HTTP,\n             scoped tokens, audit log"));
         println!("{}", i18n::t("  MCP Agent  25 €/month or 240 €/year: MCP Pro + unlimited accounts, calls, automations that run,\n             webhooks (n8n, Make, Zapier), broadcasts, the REST API, Rhai scripts"));
         if now == "Free" {
             println!("{}", i18n::t("  Both: 7 days free (once per customer), cancel any time; Mosaik App Premium included."));
