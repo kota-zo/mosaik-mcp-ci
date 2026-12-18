@@ -323,6 +323,24 @@ pub(crate) fn realtime_sub_events(payload: &[u8]) -> Vec<Ev> {
     out
 }
 
+/// A /pubsub publish's outline for the log, no values: the topic its Thrift wrapper names
+/// (when it reads as one: a path or a number) and its JSON's keys and kinds.
+fn pubsub_outline(payload: &[u8]) -> String {
+    let body = mqtt::inflate(payload);
+    let fields = mqtt::read_struct(&body).or_else(|| body.get(1..).and_then(mqtt::read_struct));
+    let named = fields
+        .as_ref()
+        .and_then(|f| mqtt::field(f, 1).and_then(|t| t.str()))
+        .filter(|t| t.len() <= 60 && (t.starts_with('/') || t.bytes().all(|c| c.is_ascii_digit())))
+        .unwrap_or("")
+        .to_string();
+    let json = serde_json::from_slice::<Value>(&body)
+        .ok()
+        .or_else(|| fields.as_ref().and_then(|f| mqtt::field(f, 2).and_then(|p| p.str().and_then(|s| serde_json::from_str::<Value>(s).ok()))))
+        .or_else(|| crate::ig::rt::json_in(&body));
+    format!("topic {named:?}, {}", json.map(|v| shape(&v, 0)).unwrap_or_else(|| format!("not JSON ({} bytes inflated)", body.len())))
+}
+
 /// A JSON value's outline for the log: keys and kinds, no values.
 fn shape(v: &Value, depth: usize) -> String {
     match v {
@@ -395,6 +413,7 @@ impl Ig {
                 i.live = false;
                 i.native_rt = None;
             }
+            self.set_app_call_mqtt(None);
             match r {
                 Ok(()) => log::info!("instagram (app) realtime: closed"),
                 Err(e) => log::warn!("instagram (app) realtime: {e}"),
@@ -451,11 +470,19 @@ impl Ig {
         }
     }
 
-    /// Whether the account should show as active now: one of its chats is on screen, and
-    /// ghost mode doesn't hide it.
+    /// Whether the account should show as active now: one of its chats is on screen, or one
+    /// of its calls rings or goes on (the app is on screen for a call), and ghost mode doesn't
+    /// hide it. A device left in the background has its calls rung on /pubsub only and its
+    /// call requests left unanswered (seen from mosaik-mcp, where no chat is ever open).
     fn shown_active(&self) -> bool {
+        if self.native_ghost() {
+            return false;
+        }
+        if self.call_in_progress() {
+            return true;
+        }
         let room = crate::inbox::viewing_room_id();
-        if room.is_empty() || self.native_ghost() {
+        if room.is_empty() {
             return false;
         }
         let Some(login) = self.me() else { return false };
@@ -463,6 +490,17 @@ impl Ig {
             .db()
             .query_row("SELECT 1 FROM room WHERE room_id=? AND network=? AND login_id=?", rusqlite::params![room, NET, login], |_| Ok(()))
             .is_ok()
+    }
+
+    /// Says the app is in the foreground now, ahead of the realtime's next look, so that a
+    /// call placed right after finds the device in the foreground. False when the realtime
+    /// is down or ghost mode hides the account.
+    pub(crate) fn app_foreground_now(&self) -> bool {
+        if self.native_ghost() {
+            return false;
+        }
+        let Some(tx) = self.lock().native_rt.clone() else { return false };
+        tx.send((topic::FOREGROUND_STATE, foreground_payload(true))).is_ok()
     }
 
     /// Whether ghost mode hides the account's "active now" (the setting rt.rs reads too).
@@ -514,6 +552,12 @@ impl Ig {
         // disconnection, which ends the connection at once.
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         self.lock().native_rt = Some(tx);
+        // Calls ring on this connection too (/pubsub): their answers go back on it, as whole
+        // packets on /t_rtc_multi. `rtc` is held for the whole connection, so `rtc_rx` never
+        // ends while it is up.
+        let (rtc_tx, mut rtc_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        let rtc = crate::msgr::rpsig::Signaling::mqtt_on(rtc_tx, "instagram", topic::RTC_MULTI, true);
+        self.set_app_call_mqtt(Some(rtc.clone()));
         let mut ping = tokio::time::interval(PING_EVERY);
         ping.tick().await;
         let mut look = tokio::time::interval(Duration::from_secs(1));
@@ -541,8 +585,20 @@ impl Ig {
                         wr.write_all(&publish(&mut id, topic::FOREGROUND_STATE, &foreground_payload(want))).await.map_err(err)?;
                     }
                 }
+                Some(p) = rtc_rx.recv() => {
+                    if !p.is_empty() {
+                        wr.write_all(&p).await.map_err(err)?;
+                    }
+                }
                 out = rx.recv() => match out {
-                    Some((topic, payload)) => wr.write_all(&publish(&mut id, topic, &payload)).await.map_err(err)?,
+                    Some((topic, payload)) => {
+                        // A foreground state sent ahead of the look (a call placed): the look
+                        // takes it back once nothing keeps the account shown.
+                        if topic == topic::FOREGROUND_STATE {
+                            shown = payload == foreground_payload(true);
+                        }
+                        wr.write_all(&publish(&mut id, topic, &payload)).await.map_err(err)?
+                    }
                     None => {
                         let _ = wr.write_all(&mqtt::DISCONNECT).await;
                         return Ok(());
@@ -595,6 +651,11 @@ impl Ig {
                 self.apply_native_events(evs);
             }
             topic::REALTIME_SUB => self.apply_native_events(realtime_sub_events(payload)),
+            topic::PUBSUB | topic::RTC_MULTI => {
+                if !self.on_app_rtc_publish(payload) {
+                    log::debug!("instagram (app) realtime: publish {topic} of {} bytes without a call message: {}", payload.len(), pubsub_outline(payload));
+                }
+            }
             topic::IRIS_SUB_RESPONSE => {
                 let v = serde_json::from_slice::<Value>(&mqtt::inflate(payload)).unwrap_or(Value::Null);
                 match iris_answer(&v) {

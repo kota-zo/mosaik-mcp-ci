@@ -75,7 +75,8 @@ struct Call {
     /// The SFU's answer didn't come with the JOIN: it comes in a SERVER_MEDIA_UPDATE, and
     /// offers arriving before it wait.
     awaiting_answer: bool,
-    /// It rang over edge-chat MQTT: its requests go back that way (as instagram.com does).
+    /// It rang over MQTT (instagram.com's edge-chat, or the app login's realtime): its requests
+    /// go back that way (as instagram.com does).
     via_mqtt: bool,
     deferred: Vec<Message>,
     pending_mic: Vec<i16>,
@@ -102,7 +103,8 @@ fn sigs() -> std::sync::MutexGuard<'static, HashMap<u32, Signaling>> {
     S.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Each account's edge-chat MQTT signalling (by slot), while connected.
+/// Each account's MQTT signalling (by slot), while connected: edge-chat's for a web login, the
+/// realtime's for the app login.
 fn mqtt_sigs() -> std::sync::MutexGuard<'static, HashMap<u32, Signaling>> {
     static S: OnceLock<Mutex<HashMap<u32, Signaling>>> = OnceLock::new();
     S.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
@@ -388,6 +390,41 @@ impl Ig {
                 return Ok(s);
             }
         self.sig()
+    }
+
+    /// The app login's realtime connection as a call signalling (ig/native/realtime.rs), while
+    /// it is up: calls that ring there answer back on it.
+    pub(crate) fn set_app_call_mqtt(&self, sig: Option<Signaling>) {
+        match sig {
+            Some(s) => mqtt_sigs().insert(self.slot, s),
+            None => mqtt_sigs().remove(&self.slot),
+        };
+    }
+
+    /// A publish of the app login's realtime on /pubsub or /t_rtc_multi. Instagram rings the
+    /// app's MQTT there (the same call messages as instagram.com's edge-chat /pubsub), every
+    /// few seconds until a device answers, and sometimes not on the signalling stream at all:
+    /// a call message goes to the calls as if the stream had brought it. False when the
+    /// publish carries none.
+    pub(crate) fn on_app_rtc_publish(&self, payload: &[u8]) -> bool {
+        let Some(sig) = mqtt_sigs().get(&self.slot).cloned() else { return false };
+        match decode_pubsub(payload).map(|b| Message::parse(&b)) {
+            Some(Ok(m)) => {
+                log::info!("instagram call: ← {} (app MQTT)", m.summary());
+                self.on_call_signal(&sig, m);
+                true
+            }
+            Some(Err(e)) => {
+                log::info!("instagram call: app MQTT call message not read: {e}");
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// Whether one of this account's calls is ringing or going on.
+    pub(crate) fn call_in_progress(&self) -> bool {
+        calls().values().any(|c| c.account == self.slot && c.state != "ended")
     }
 
     /// Keeps edge-chat MQTT open beside the signalling socket, subscribed to /pubsub: that is
@@ -987,6 +1024,11 @@ impl Ig {
         let mut c = with_video(new_call(self.slot, mw::Session::new("", "", &me), name, true, fbid.clone(), thread, show), video);
         c.answered = true;
         calls().insert(pending.clone(), c);
+        // The app is on screen when it places a call: the realtime says so before the JOIN
+        // (a device in the background had its JOIN left unanswered).
+        if self.app_foreground_now() {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
         let id = match self.join(&pending, vec![fbid], "ig_lobby_start_call").await {
             Ok(id) => id,
             Err(e) => {
@@ -1261,19 +1303,33 @@ fn is_call_message(b: &[u8]) -> bool {
     Message::parse(b).is_ok_and(|m| m.conference().starts_with("ROOM:"))
 }
 
-/// The base64 of a JSON "binaryPayload", decoded.
+/// The base64 of a JSON "binaryPayload", decoded. The JSON may sit as a string inside another
+/// JSON (the app's /pubsub wraps its events so): its quotes and slashes then come escaped.
 fn binary_payload(js: &[u8]) -> Option<Vec<u8>> {
     use base64::Engine as _;
-    let text = std::str::from_utf8(js).ok()?;
-    let at = text.find("\"binaryPayload\"")? + "\"binaryPayload\"".len();
-    let rest = text[at..].trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
-    let b64 = rest[..rest.find('"')?].replace("\\/", "/");
-    let e = base64::engine::general_purpose::STANDARD.decode(&b64)
-        .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(&b64))
-        .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(&b64))
-        .or_else(|_| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&b64))
-        .ok()?;
-    (!e.is_empty()).then_some(e)
+    let text = String::from_utf8_lossy(js);
+    let quotes = |c: char| c == '\\' || c == '"' || c.is_whitespace();
+    let mut from = 0;
+    while let Some(at) = text[from..].find("binaryPayload") {
+        from += at + "binaryPayload".len();
+        let Some(rest) = text[from..].trim_start_matches(quotes).strip_prefix(':') else { continue };
+        let rest = rest.trim_start_matches(quotes);
+        let b64: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || "+/=_-\\".contains(*c))
+            .filter(|c| *c != '\\')
+            .collect();
+        let e = base64::engine::general_purpose::STANDARD.decode(&b64)
+            .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(&b64))
+            .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(&b64))
+            .or_else(|_| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&b64));
+        if let Ok(e) = e
+            && !e.is_empty()
+        {
+            return Some(e);
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -1608,5 +1664,39 @@ mod mqtt_tests {
         z.write_all(&s).unwrap();
         assert_eq!(decode_pubsub(&z.finish().unwrap()).unwrap(), raw);
         assert!(decode_pubsub(b"hello").is_none());
+        // The JSON as a string inside another JSON (quotes and slashes escaped), in a Thrift
+        // {1: topic, 2: JSON} as the app's /pubsub carries its events.
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&raw).replace('/', "\\/");
+        let outer = format!("{{\"event\":\"patch\",\"data\":[{{\"op\":\"add\",\"value\":\"{{\\\"binaryPayload\\\":\\\"{b64}\\\"}}\"}}]}}");
+        let s = Struct::new().set(1, Value2::str("/rtc")).set(2, Value2::str(&outer)).encode();
+        assert_eq!(decode_pubsub(&s).unwrap(), raw);
+    }
+
+    #[test]
+    fn app_mqtt_call_publishes() {
+        let m = mw::Session::new("ROOM:123", "info", "1").request(mw::RING, mw::B_RING_RESPONSE, None);
+        let raw = m.encode();
+        // instagram.com's edge-chat form is unchanged: /t_rtc_multi, packet ID, 0, the message.
+        let web = rpsig::mqtt_rtc_publish(rpsig::MQTT_RTC_TOPIC, 7, &raw, false);
+        let mut buf = web.clone();
+        let got = mqtt_split(&mut buf).unwrap();
+        assert_eq!(got[0].0, 0x32);
+        let body = &got[0].1;
+        let tl = u16::from_be_bytes([body[0], body[1]]) as usize;
+        assert_eq!(&body[2..2 + tl], rpsig::MQTT_RTC_TOPIC.as_bytes());
+        assert_eq!(&body[2 + tl..4 + tl], &7u16.to_be_bytes());
+        assert_eq!(&body[4 + tl..], &[&[0u8][..], &raw].concat()[..]);
+        // The app's MQTToT names the topic by its number and takes the payload compressed;
+        // what comes back on /pubsub in that form is read as the same message.
+        let app = rpsig::mqtt_rtc_publish(crate::ig::native::mqtt::topic::RTC_MULTI, 8, &raw, true);
+        let mut buf = app.clone();
+        let got = mqtt_split(&mut buf).unwrap();
+        let body = &got[0].1;
+        let tl = u16::from_be_bytes([body[0], body[1]]) as usize;
+        assert_eq!(&body[2..2 + tl], b"98");
+        let payload = &body[4 + tl..];
+        assert_eq!(payload[0], 0x78);
+        assert_eq!(decode_pubsub(payload).unwrap(), raw);
+        assert_eq!(Message::parse(&decode_pubsub(payload).unwrap()).unwrap().conference(), "ROOM:123");
     }
 }

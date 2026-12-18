@@ -26,6 +26,8 @@ pub mod topic {
     pub const REGION_HINT: &str = "150";
     /// The app's foreground state ("/t_fs"): whether the account shows as active now.
     pub const FOREGROUND_STATE: &str = "102";
+    /// Call signalling ("/t_rtc_multi", the app's topic map): the multiway messages.
+    pub const RTC_MULTI: &str = "98";
 
     /// A received topic as its number: the broker may name one by its path instead.
     pub fn id(t: &str) -> &str {
@@ -38,6 +40,7 @@ pub mod topic {
             "/ig_message_sync" => MESSAGE_SYNC,
             "/ig_realtime_sub" => REALTIME_SUB,
             "/t_region_hint" => REGION_HINT,
+            "/t_rtc_multi" => RTC_MULTI,
             other => other,
         }
     }
@@ -729,5 +732,7 @@ mod tests {
         assert_eq!(inflate(b"plain"), b"plain");
         assert_eq!(topic::id("/ig_message_sync"), topic::MESSAGE_SYNC);
         assert_eq!(topic::id("146"), "146");
+        assert_eq!(topic::id("/t_rtc_multi"), topic::RTC_MULTI);
+        assert_eq!(topic::id("/pubsub"), topic::PUBSUB);
     }
 }

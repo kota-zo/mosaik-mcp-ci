@@ -897,9 +897,15 @@ impl Engine {
             }
             "whatsapp" => {
                 let phone = input.get("phone_number").cloned().unwrap_or_default();
-                let digits: String = international_phone(&phone).chars().filter(|c| c.is_ascii_digit()).collect();
+                let full = international_phone(&phone);
+                let digits: String = full.chars().filter(|c| c.is_ascii_digit()).collect();
                 if digits.len() < 7 {
                     return Err(EngineError::msg("Enter the full number, with its country code."));
+                }
+                // A national number (06…, 077…): refused here, the session kept, rather than by
+                // WhatsApp, which ends the login and makes the next try start over.
+                if !full.starts_with('+') {
+                    return Err(EngineError::msg("Type the number with its country code (for example +33 6 12 34 56 78)."));
                 }
                 let wa = self.wa.slot(slot).ok_or_else(login_gone)?;
                 wa.drain_login();
@@ -3655,10 +3661,9 @@ impl Engine {
                 let id = self.finish_login("whatsapp", slot)?;
                 json!({ "type": "complete", "step_id": "done", "complete": { "user_login_id": id } })
             }
-            LoginEvent::Failed(e) => {
-                self.sessions.lock().unwrap().remove(session_id);
-                return Err(EngineError::msg(e));
-            }
+            // The session stays: the person can correct the number or ask for a new code with
+            // the same login (cancel_login ends it).
+            LoginEvent::Failed(e) => return Err(EngineError::msg(e)),
         };
         let flow = self.sessions.lock().unwrap().get(session_id).map(|s| s.flow.clone()).unwrap_or_default();
         let _ = flow;

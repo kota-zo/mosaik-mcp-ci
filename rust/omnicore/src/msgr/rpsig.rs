@@ -68,8 +68,9 @@ pub struct Signaling {
     seq: Arc<AtomicU16>,
     unified: bool,
     name: &'static str,
-    /// Edge-chat MQTT instead of the DGW socket: messages go out as PUBLISH on /t_rtc_multi.
-    mqtt: bool,
+    /// MQTT instead of the DGW socket: messages go out as PUBLISH on this topic, their payload
+    /// zlib-compressed when the bool says so.
+    mqtt: Option<(&'static str, bool)>,
 }
 
 /// The MQTT topic of call signalling requests and replies (ZenonSignalingConstants).
@@ -78,25 +79,24 @@ pub const MQTT_RTC_TOPIC: &str = "/t_rtc_multi";
 impl Signaling {
     /// Signalling over an MQTT connection whose writer takes whole MQTT packets on `tx`.
     pub fn mqtt(tx: mpsc::UnboundedSender<Vec<u8>>, name: &'static str) -> Self {
-        Signaling { tx, seq: Arc::new(AtomicU16::new(1)), unified: false, name, mqtt: true }
+        Self::mqtt_on(tx, name, MQTT_RTC_TOPIC, false)
+    }
+
+    /// Signalling over an MQTT connection that names `/t_rtc_multi` by another topic (the
+    /// Android app's MQTToT numbers its topics) and may want its payloads compressed.
+    pub fn mqtt_on(tx: mpsc::UnboundedSender<Vec<u8>>, name: &'static str, topic: &'static str, zlib: bool) -> Self {
+        Signaling { tx, seq: Arc::new(AtomicU16::new(1)), unified: false, name, mqtt: Some((topic, zlib)) }
     }
 
     pub fn is_mqtt(&self) -> bool {
-        self.mqtt
+        self.mqtt.is_some()
     }
 
     pub fn send(&self, m: &Message) -> Result<(), String> {
         let seq = self.seq.fetch_add(1, Ordering::SeqCst) & 0x7fff;
-        log::info!("{} call: → {}{}", self.name, m.summary(), if self.mqtt { " (MQTT)" } else { "" });
-        if self.mqtt {
-            // PUBLISH QoS 1: topic, packet ID, an empty MQTT Thrift header, the MW message.
-            let mut b = Vec::new();
-            b.extend_from_slice(&(MQTT_RTC_TOPIC.len() as u16).to_be_bytes());
-            b.extend_from_slice(MQTT_RTC_TOPIC.as_bytes());
-            b.extend_from_slice(&(seq % 0x7fff + 1).to_be_bytes());
-            b.push(0);
-            b.extend_from_slice(&m.encode());
-            return self.tx.send(mqtt_packet(0x32, &b)).map_err(|_| "the MQTT connection is closed".to_string());
+        log::info!("{} call: → {}{}", self.name, m.summary(), if self.mqtt.is_some() { " (MQTT)" } else { "" });
+        if let Some((topic, zlib)) = self.mqtt {
+            return self.tx.send(mqtt_rtc_publish(topic, seq % 0x7fff + 1, &m.encode(), zlib)).map_err(|_| "the MQTT connection is closed".to_string());
         }
         let body = if self.unified { mw::wrap(m) } else { m.encode() };
         self.tx.send(dgw::data(0, seq, &body)).map_err(|_| "the signalling socket is closed".to_string())
@@ -144,7 +144,7 @@ pub async fn open(ep: &Endpoint, cookies: &str, ua: &str, fbid: &str, device: &s
             Err(e) => log::warn!("{name} call: signalling socket ended: {e}"),
         }
     });
-    Ok((Signaling { tx, seq: Arc::new(AtomicU16::new(1)), unified: ep.unified, name: ep.name, mqtt: false }, events_rx))
+    Ok((Signaling { tx, seq: Arc::new(AtomicU16::new(1)), unified: ep.unified, name: ep.name, mqtt: None }, events_rx))
 }
 
 /// How long a gateway socket may stay silent (its pongs included) before it counts as dead.
@@ -252,7 +252,7 @@ pub async fn open_http(client: &wreq::Client, url: &str, headers: &[(&'static st
     .map_err(|_| "no answer to the stream request".to_string())?;
     opened?;
     let (events, events_rx) = mpsc::unbounded_channel();
-    let sig = Signaling { tx: tx.clone(), seq: Arc::new(AtomicU16::new(1)), unified: false, name, mqtt: false };
+    let sig = Signaling { tx: tx.clone(), seq: Arc::new(AtomicU16::new(1)), unified: false, name, mqtt: None };
     tokio::spawn(async move {
         let mut ping = tokio::time::interval(Duration::from_secs(10));
         ping.tick().await;
@@ -307,6 +307,26 @@ pub async fn open_http(client: &wreq::Client, url: &str, headers: &[(&'static st
         }
     });
     Ok((sig, events_rx))
+}
+
+/// A call message as an MQTT PUBLISH at QoS 1: topic, packet ID, then an empty MQTT Thrift
+/// header and the MW message, the two compressed together when `zlib`.
+pub fn mqtt_rtc_publish(topic: &str, packet_id: u16, message: &[u8], zlib: bool) -> Vec<u8> {
+    let mut payload = Vec::with_capacity(message.len() + 1);
+    payload.push(0);
+    payload.extend_from_slice(message);
+    if zlib {
+        use std::io::Write as _;
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        let _ = z.write_all(&payload);
+        payload = z.finish().unwrap_or_default();
+    }
+    let mut b = Vec::with_capacity(topic.len() + payload.len() + 4);
+    b.extend_from_slice(&(topic.len() as u16).to_be_bytes());
+    b.extend_from_slice(topic.as_bytes());
+    b.extend_from_slice(&packet_id.to_be_bytes());
+    b.extend_from_slice(&payload);
+    mqtt_packet(0x32, &b)
 }
 
 /// An MQTT packet: its type and flags, the remaining length (varint), the body.
