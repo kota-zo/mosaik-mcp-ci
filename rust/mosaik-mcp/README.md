@@ -566,7 +566,7 @@ billed Cloud project:
 | What | Services |
 |---|---|
 | Speech to text (`stt`) | `local` (whisper here), `openai`, `groq`, `mistral` (Voxtral), `together`, `fireworks`, `gemini`, `deepgram`, `google` (Cloud Speech), `elevenlabs` (Scribe), `azure` (`--region`), `compatible` (`--base-url`) |
-| Text to speech (`tts`) | `system` (this computer), `openai`, `gemini`, `elevenlabs`, `cartesia` (`--voice <id>`), `google` (Cloud TTS), `deepgram` (Aura), `azure`, `compatible` |
+| Text to speech (`tts`) | `system` (this computer), `openai`, `gemini`, `elevenlabs`, `cartesia` (`--voice <id>`), `mistral` (Voxtral, `--voice <voice_id>`), `groq` (Orpheus, English), `google` (Cloud TTS), `deepgram` (Aura), `azure`, `compatible` |
 | A model that answers (`ai`) | `openai`, `anthropic`, `gemini`, `mistral`, `groq`, `openrouter`, `deepseek`, `xai`, `together`, `fireworks`, `ollama` (on this computer), `compatible`, `off` |
 
 ```bash

@@ -3,7 +3,7 @@
 //!   OpenAI-compatible `/audio/transcriptions`), Gemini, Deepgram, Google Cloud, ElevenLabs
 //!   (Scribe), Azure;
 //! - text to speech: OpenAI (and any compatible `/audio/speech`), Gemini, ElevenLabs, Cartesia,
-//!   Google Cloud, Deepgram (Aura), Azure;
+//!   Mistral (Voxtral), Groq (Orpheus), Google Cloud, Deepgram (Aura), Azure;
 //! - a model that thinks up answers (the call agent, the rules' AI replies): OpenAI, Anthropic,
 //!   Google Gemini, Mistral, Groq, OpenRouter, DeepSeek, xAI, Together, Fireworks, Ollama on this
 //!   computer, or any OpenAI-compatible `/chat/completions`.
@@ -30,8 +30,8 @@ pub struct Preset {
 
 pub const PRESETS: [Preset; 17] = [
     Preset { name: "openai", base: "https://api.openai.com/v1", env: "OPENAI_API_KEY", stt_model: "gpt-4o-mini-transcribe", tts_model: "gpt-4o-mini-tts", llm_model: "gpt-4.1-mini" },
-    Preset { name: "groq", base: "https://api.groq.com/openai/v1", env: "GROQ_API_KEY", stt_model: "whisper-large-v3-turbo", tts_model: "", llm_model: "llama-3.3-70b-versatile" },
-    Preset { name: "mistral", base: "https://api.mistral.ai/v1", env: "MISTRAL_API_KEY", stt_model: "voxtral-mini-latest", tts_model: "", llm_model: "mistral-small-latest" },
+    Preset { name: "groq", base: "https://api.groq.com/openai/v1", env: "GROQ_API_KEY", stt_model: "whisper-large-v3-turbo", tts_model: "canopylabs/orpheus-v1-english", llm_model: "llama-3.3-70b-versatile" },
+    Preset { name: "mistral", base: "https://api.mistral.ai/v1", env: "MISTRAL_API_KEY", stt_model: "voxtral-mini-latest", tts_model: "voxtral-mini-tts-2603", llm_model: "mistral-small-latest" },
     Preset { name: "together", base: "https://api.together.xyz/v1", env: "TOGETHER_API_KEY", stt_model: "openai/whisper-large-v3", tts_model: "", llm_model: "meta-llama/Llama-3.3-70B-Instruct-Turbo" },
     Preset { name: "fireworks", base: "https://api.fireworks.ai/inference/v1", env: "FIREWORKS_API_KEY", stt_model: "whisper-v3", tts_model: "", llm_model: "accounts/fireworks/models/llama-v3p3-70b-instruct" },
     Preset { name: "openrouter", base: "https://openrouter.ai/api/v1", env: "OPENROUTER_API_KEY", stt_model: "", tts_model: "", llm_model: "openai/gpt-4.1-mini" },
@@ -57,7 +57,7 @@ pub fn preset(name: &str) -> Option<&'static Preset> {
 }
 
 pub const STT: [&str; 12] = ["local", "openai", "groq", "mistral", "together", "fireworks", "gemini", "deepgram", "google", "elevenlabs", "azure", "compatible"];
-pub const TTS: [&str; 9] = ["system", "openai", "gemini", "elevenlabs", "cartesia", "google", "deepgram", "azure", "compatible"];
+pub const TTS: [&str; 11] = ["system", "openai", "gemini", "elevenlabs", "cartesia", "mistral", "groq", "google", "deepgram", "azure", "compatible"];
 pub const LLM: [&str; 14] = ["openai", "anthropic", "gemini", "google", "mistral", "groq", "openrouter", "deepseek", "xai", "together", "fireworks", "ollama", "compatible", "off"];
 
 /// The key variables and where each may go: an exact host, or a domain when it starts with '.'.
@@ -331,6 +331,24 @@ fn multipart(fields: &[(&str, String)], name: &str, bytes: &[u8]) -> (String, Ve
 
 // ---- Text to speech ----
 
+/// Text cut into parts of at most `max` characters, at the end of a sentence where it can, else
+/// between two words.
+fn pieces_of(text: &str, max: usize) -> Vec<String> {
+    let mut out = vec![];
+    let mut rest = text.trim();
+    while rest.chars().count() > max {
+        let cut: usize = rest.char_indices().nth(max).map_or(rest.len(), |(i, _)| i);
+        let head = &rest[..cut];
+        let at = head.rfind(|c| ".!?;…".contains(c)).map(|i| i + head[i..].chars().next().map_or(1, char::len_utf8)).filter(|&i| i > max / 3).or_else(|| head.rfind(' ')).unwrap_or(cut);
+        out.push(rest[..at].trim().to_string());
+        rest = rest[at..].trim_start();
+    }
+    if !rest.is_empty() {
+        out.push(rest.to_string());
+    }
+    out
+}
+
 fn xml(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
@@ -395,6 +413,29 @@ pub fn speak(c: &Call, words: &str, lang: &str) -> Result<Vec<i16>, String> {
                 "Azure text to speech",
             )?;
             pcm_of_wav(&raw)
+        }
+        "mistral" => {
+            let key = need_key(c)?;
+            if c.voice.is_empty() {
+                return Err("Mistral's voices need a voice: one of your saved voices' IDs (voice: \"<voice_id>\", from Mistral's console).".into());
+            }
+            let body = json!({ "model": c.model, "input": words, "voice_id": c.voice, "response_format": "wav" });
+            let raw = read(agent().post(&format!("{}/audio/speech", c.base)).header("authorization", &format!("Bearer {key}")).header("content-type", "application/json").send(body.to_string()), "Mistral text to speech")?;
+            let v: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
+            let audio = base64::engine::general_purpose::STANDARD.decode(v["audio_data"].as_str().unwrap_or("")).map_err(|e| format!("Mistral text to speech: {e}"))?;
+            pcm_of_wav(&audio)
+        }
+        // Groq's Orpheus: WAV only, at most 200 characters a request: longer text in parts.
+        "groq" => {
+            let key = need_key(c)?;
+            let voice = if c.voice.is_empty() { "troy" } else { &c.voice };
+            let mut all = vec![];
+            for part in pieces_of(words, 200) {
+                let body = json!({ "model": c.model, "voice": voice, "input": part, "response_format": "wav" });
+                let raw = read(agent().post(&format!("{}/audio/speech", c.base)).header("authorization", &format!("Bearer {key}")).header("content-type", "application/json").send(body.to_string()), "Groq text to speech")?;
+                all.extend(pcm_of_wav(&raw)?);
+            }
+            Ok(all)
         }
         _ => {
             let voice = if c.voice.is_empty() { "alloy" } else { &c.voice };
@@ -777,6 +818,9 @@ mod tests {
         assert_eq!(got, vec![2400, 2400]);
         assert_eq!(speak(&gemini("gemini-3.8-flash-lite-tts"), "Bonjour.", "fr").unwrap().len(), 4800);
         assert_eq!(gemini_audio("audio/l16; rate=16000; channels=1", &base64::engine::general_purpose::STANDARD.encode([1u8, 0, 2, 0])).unwrap(), vec![1, 2]);
+        let parts = pieces_of(&"Une phrase assez longue pour le test. ".repeat(12), 200);
+        assert!(parts.len() >= 3 && parts.iter().all(|p| p.chars().count() <= 200 && p.ends_with('.')), "{parts:?}");
+        assert_eq!(pieces_of(&"é".repeat(250), 200).iter().map(|p| p.chars().count()).sum::<usize>(), 250);
         // Cartesia: a voice ID is needed.
         let cartesia = Call { service: "cartesia", base: base.clone(), key: Some("k".into()), model: "sonic-2".into(), voice: String::new(), region: String::new() };
         assert!(speak(&cartesia, "Bonjour.", "fr").unwrap_err().contains("voice"));
