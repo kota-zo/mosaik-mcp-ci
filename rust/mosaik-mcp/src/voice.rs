@@ -364,7 +364,7 @@ pub fn test(core: &Core, calls: &Calls) -> Value {
     } else {
         think(&core.dir, "Answer with the single word OK.", &[("user".into(), "Test".into())], 5).map(|t| json!({ "ok": true, "answer": t }))
     };
-    let shown = |r: Result<Value, String>| r.unwrap_or_else(|e| json!({ "ok": false, "error": if e.contains("premium feature") { "Transcription by an API needs MCP Pro.".to_string() } else { e } }));
+    let shown = |r: Result<Value, String>| r.unwrap_or_else(|e| json!({ "ok": false, "error": if e.contains("premium feature") { "Transcription of voice messages by an API needs MCP Pro (in calls it works on every plan).".to_string() } else { e } }));
     json!({
         "text_to_speech": { "provider": s.text_to_speech.provider, "result": shown(tts) },
         "speech_to_text": { "provider": s.speech_to_text.provider, "result": shown(stt) },
@@ -409,7 +409,8 @@ pub fn think_stream(dir: &Path, system: &str, turns: &[(String, String)], max_to
 pub fn live(core: &Core, language: &str, endpointing_ms: u64) -> Option<Result<crate::live::Live, String>> {
     let s = Settings::load(&core.dir);
     let p = &s.speech_to_text;
-    if p.provider != "deepgram" || core.engine.mcp_tier() < omnicore::McpTier::Pro {
+    // Every plan: on Free, calls are the discovery trial's (3 of 90 s), heard with the user's key.
+    if p.provider != "deepgram" {
         return None;
     }
     let call = p.call(&s.trusted_env, |x| x.stt_model);
@@ -419,6 +420,7 @@ pub fn live(core: &Core, language: &str, endpointing_ms: u64) -> Option<Result<c
 }
 
 pub enum Audio<'a> {
+    /// Speech heard in a call (the call agent, `call listen`, the voice test).
     Pcm(&'a [i16]),
     File(&'a Path),
 }
@@ -429,8 +431,11 @@ pub fn transcribe(core: &Core, calls: &Calls, audio: Audio, language: &str) -> R
     let p = &s.speech_to_text;
     let lang = if language.is_empty() { p.language.as_str() } else { language };
     if p.provider != "local" && !p.provider.is_empty() {
-        // Transcription by an API: MCP Pro and up (the local model is in every tier).
-        if core.engine.mcp_tier() < omnicore::McpTier::Pro {
+        // Transcription by an API: MCP Pro and up (the local model is in every tier), except the
+        // speech of a call: on Free, calls are the discovery trial's (3 of 90 s), and a local
+        // model too slow for a conversation would make them a poor first try. The user's own key
+        // either way.
+        if core.engine.mcp_tier() < omnicore::McpTier::Pro && !matches!(audio, Audio::Pcm(_)) {
             return Err("premium feature".into());
         }
         let (bytes, name) = match audio {

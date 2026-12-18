@@ -160,7 +160,9 @@ mosaik-mcp tool voice '{"action":"test"}'   # one short request to each, to chec
 
 Each service reads its key from its usual variable (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
 `GROQ_API_KEY`, `MISTRAL_API_KEY`, `ELEVENLABS_API_KEY`, `DEEPGRAM_API_KEY`…), and a key goes
-only to its own service. `--model` and `--voice` change the defaults. For the fastest calls:
+only to its own service. `--model` and `--voice` change the defaults. Speech heard in a call goes to the
+service you chose on every plan, the free trial calls included; voice messages transcribed by a
+service need MCP Pro (on your computer, they're free). For the fastest calls:
 speech to text by an API (Deepgram live, Groq or Gemini), a fast model, and a streamed voice.
 
 ## Automations (MCP Agent)

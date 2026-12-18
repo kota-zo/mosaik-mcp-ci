@@ -51,7 +51,7 @@ week?"*, *"Tell Marie I'm 10 minutes late"*, *"Mute every group I'm in"*.
 
 | Plan | Price | What it gives |
 |---|---|---|
-| Free | 0 € (personal, non-commercial use) | Reading, search, summaries, media and local transcription **with no limit** on the 6 networks, all the history, 1 account per network; plus a discovery pack, without card or account: 15 trial sends, 3 trial calls of 90 s, 10 runs over HTTP or the REST API |
+| Free | 0 € (personal, non-commercial use) | Reading, search, summaries, media and local transcription **with no limit** on the 6 networks, all the history, 1 account per network; plus a discovery pack, without card or account: 15 trial sends, 3 trial calls of 90 s (their speech transcribed by your own API key, if you set one, as on the paid plans), 10 runs over HTTP or the REST API |
 | MCP Pro | 12 €/month or 120 €/year | Everything that writes, on the 6 networks (messages, files, edits, deletions, forwards, reactions, polls, stories and statuses, chat settings, scheduled messages), up to 3 accounts per network, voice notes sent, Ghost Mode, the MCP over HTTP (`/mcp`), tokens limited to some tools, networks or chats, the audit log |
 | MCP Agent | 25 €/month or 240 €/year | MCP Pro, plus unlimited accounts, voice calls of normal length (WhatsApp, Telegram, Instagram, Discord; Messenger calls ring but can't be answered or placed yet), automations that run (timed rules, keywords, away replies, automatic reactions, agent queue, webhooks to n8n, Make or Zapier), broadcasts, the REST API (`/v1/chats`, `/v1/events`…, with OpenAPI) and Rhai scripts |
 | Commercial / OEM | from 149 €/month, on quote | Agencies and companies deploying or reselling it for others: [COMMERCIAL.md](../../COMMERCIAL.md) |
