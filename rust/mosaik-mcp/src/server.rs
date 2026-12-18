@@ -1042,6 +1042,9 @@ impl CallArgs {
     fn profile(&self) -> crate::callplan::Profile {
         crate::callplan::Profile {
             greeting_audio: self.greeting_audio.clone(),
+            // A greeting given for this very call plays on it, placed or answered (the defaults'
+            // greeting only on calls answered unless they say otherwise).
+            greeting_on_calls_placed: self.greeting_audio.as_ref().map(|_| true),
             greeting_text: self.greeting_text.clone(),
             instructions: self.instructions.clone(),
             system_prompt: self.system_prompt.clone(),

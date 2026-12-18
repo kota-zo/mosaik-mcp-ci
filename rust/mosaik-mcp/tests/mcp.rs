@@ -354,7 +354,8 @@ fn plans_grid_is_the_same_everywhere() {
     let table = omnicore::mcp_tools_table();
     let root = env!("CARGO_MANIFEST_DIR");
     for doc in ["README.md", "skills/mosaik/SKILL.md"] {
-        let text = std::fs::read_to_string(format!("{root}/{doc}")).unwrap();
+        // A Windows checkout may end the lines with CRLF.
+        let text = std::fs::read_to_string(format!("{root}/{doc}")).unwrap().replace("\r\n", "\n");
         assert!(text.contains(&table), "{doc}: the grid differs from omnicore::mcp_tools_table(); paste it again:\n{table}");
     }
 }

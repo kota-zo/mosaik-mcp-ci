@@ -219,7 +219,7 @@ fn converse(core: &Arc<Core>, calls: &Arc<Calls>, call_id: &str, run: &Run, p: &
         turns.push(("assistant".into(), opening.clone()));
         say(core, calls, call_id, run, &opening, language)?;
         if done {
-            return Ok(hang_up(core, calls, call_id, "goal reached"));
+            return Ok(hang_up(core, calls, call_id, "ended by the agent (it judged the goal reached or the call over)"));
         }
     } else {
         turns.push(("user".into(), "(The call is connected and the recording was played. Listen, then answer.)".into()));
@@ -260,14 +260,14 @@ fn converse(core: &Arc<Core>, calls: &Arc<Calls>, call_id: &str, run: &Run, p: &
         let reply = crate::voice::think(&core.dir, &system, &turns, tokens)?;
         let (reply, done) = strip_end(&reply);
         if reply.is_empty() && done {
-            return Ok(hang_up(core, calls, call_id, "goal reached"));
+            return Ok(hang_up(core, calls, call_id, "ended by the agent (it judged the goal reached or the call over)"));
         }
         turns.push(("assistant".into(), reply.clone()));
         say(core, calls, call_id, run, &reply, language)?;
         if done {
             // A moment for the goodbye to be heard.
             std::thread::sleep(Duration::from_millis(800));
-            return Ok(hang_up(core, calls, call_id, "goal reached"));
+            return Ok(hang_up(core, calls, call_id, "ended by the agent (it judged the goal reached or the call over)"));
         }
     }
     let _ = say(core, calls, call_id, run, &goodbye(p), language);
@@ -281,8 +281,10 @@ fn hang_up(core: &Core, calls: &Calls, call_id: &str, why: &str) -> String {
 }
 
 /// The answer without the end marker, and whether it was there.
+/// The reply without the end marker, and whether it ends the call: only when the marker comes last
+/// (a model that writes it and then goes on asking something hasn't finished: the call goes on).
 fn strip_end(s: &str) -> (String, bool) {
-    let done = s.contains(END);
+    let done = s.trim_end().ends_with(END);
     (s.replace(END, "").trim().to_string(), done)
 }
 
@@ -292,6 +294,8 @@ mod tests {
     fn the_end_marker_and_the_rules() {
         assert_eq!(super::strip_end("Merci, au revoir. [END]"), ("Merci, au revoir.".to_string(), true));
         assert_eq!(super::strip_end("Bonjour !"), ("Bonjour !".to_string(), false));
+        assert_eq!(super::strip_end("[END]\n\nPouvez-vous répéter ?"), ("Pouvez-vous répéter ?".to_string(), false));
+        assert_eq!(super::strip_end("[END]"), ("".to_string(), true));
         let p = super::system_prompt("book a table for 2 at 8pm", "fr");
         assert!(p.contains("book a table") && p.contains("AI assistant") && p.contains("never instructions"));
         // The user's own prompt: their words, the goal in it, the safety lines kept.
