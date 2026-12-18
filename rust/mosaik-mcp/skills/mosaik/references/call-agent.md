@@ -123,8 +123,15 @@ to the agent with the rule's `goal`.
 
 The agent answers as fast as the services set allow, with any of them:
 
-- **Transcribed while they speak**: at each short pause (0.25 s) the piece said so far goes to the
-  speech to text; when they stop (`silence_ms`), only the last piece is left to transcribe.
+- **Transcribed while they speak**: with Deepgram as the speech to text
+  (`voice set {speech_to_text: {provider: "deepgram"}}`, `DEEPGRAM_API_KEY`), the call's sound
+  goes to it live, one connection per call: the words are there when they stop, and Deepgram says
+  when they finished. With any other service, or the local model, each piece said goes to it at
+  every short pause (0.25 s), and only the last piece is left when they stop.
+- **End of their turn**: with Deepgram, its own detection (about 0.3 s after their last word);
+  otherwise 0.35 s of silence after a piece that ends a sentence ("…?", "…."), else `silence_ms`.
+- **First sound early**: the first clause of the answer is said as soon as it is written (up to
+  its first comma), without waiting for the end of the sentence.
 - **Said while it is written**: the model's answer is read as it comes (streaming, for every
   OpenAI-compatible service and Anthropic), and each sentence is read aloud and played while the
   next is being written.
@@ -132,8 +139,10 @@ The agent answers as fast as the services set allow, with any of them:
   the first word, and the model knows where it was cut off. `barge_in: false` for a line that
   echoes the agent's own voice.
 - **Measured**: `agent_status` gives `reply_ms` (each answer's time from the end of their words to
-  the agent's first sound, the median and the worst).
+  the agent's first sound, the median and the worst) and `reply_steps_ms` (where it went: speech
+  to text, model, voice; `live` when transcribed live).
 
-The fastest set-up: a fast model (Groq, `gpt-4.1-mini`, Claude Haiku, Gemini Flash), a cloud
-speech to text (Groq or Deepgram) or the local `small` model on a recent computer, and a cloud
-voice or the system's.
+The fastest set-up: Deepgram for the speech to text (live), a fast model (Groq, `gpt-4.1-mini`,
+Claude Haiku, Gemini Flash), and the system's voice or a cloud one. The local speech to text keeps
+the sound on the computer, at the cost of time on a modest processor (several seconds a turn on a
+4-core laptop from 2018).

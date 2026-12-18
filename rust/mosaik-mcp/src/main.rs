@@ -43,6 +43,7 @@ mod events;
 mod rest;
 mod providers;
 mod voice;
+mod live;
 mod tips;
 
 use std::io::{BufRead, Read, Write};

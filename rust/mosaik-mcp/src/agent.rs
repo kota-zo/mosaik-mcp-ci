@@ -250,6 +250,18 @@ fn converse(core: &Arc<Core>, calls: &Arc<Calls>, call_id: &str, run: &Run, p: &
     }
     let mut silences = 0;
     let barge = p.barge_in.unwrap_or(true);
+    // The services' connections opened now, not on the first turn.
+    crate::voice::warm(&core.dir);
+    // Speech to text as they speak, when the service set can (Deepgram): one connection for the
+    // call, ended with it.
+    let mut live = match crate::voice::live(core, language, (silence.as_millis() as u64).saturating_sub(300).clamp(200, 2000)) {
+        Some(Ok(l)) => Some(l),
+        Some(Err(e)) => {
+            log::warn!("{e}: transcribed by pieces");
+            None
+        }
+        None => None,
+    };
     // Their words said over the agent (barge-in): the next listening starts from them.
     let mut over: Vec<i16> = vec![];
     let goodbye = |p: &crate::callplan::Profile| p.goodbye.clone().filter(|g| !g.trim().is_empty()).unwrap_or_else(|| if language.starts_with("fr") { "Je dois vous laisser, merci et au revoir.".into() } else { "I have to go now, thank you and goodbye.".into() });
@@ -261,7 +273,7 @@ fn converse(core: &Arc<Core>, calls: &Arc<Calls>, call_id: &str, run: &Run, p: &
             let _ = say(core, calls, call_id, run, &goodbye(p), language);
             return Ok(hang_up(core, calls, call_id, "time limit reached"));
         }
-        let (heard, ended, heard_at) = hear(core, calls, call_id, silence, std::mem::take(&mut over), language)?;
+        let (heard, ended, heard_at) = hear(core, calls, call_id, silence, std::mem::take(&mut over), language, &mut live)?;
         if !heard.is_empty() {
             run.said("them", &heard);
         }
@@ -305,39 +317,144 @@ static LAST_STT_MS: Mutex<u64> = Mutex::new(0);
 /// The pause that means they finished speaking, by default (ms).
 pub const DEFAULT_SILENCE_MS: u64 = 700;
 
-/// Their next words, transcribed as they speak: each piece at a short pause goes to the speech to
-/// text meanwhile, so that when they stop only the last piece is left. The text, whether the call
-/// ended, and when they stopped.
-fn hear(core: &Arc<Core>, calls: &Arc<Calls>, call_id: &str, silence: Duration, start: Vec<i16>, language: &str) -> Result<(String, bool, std::time::Instant), String> {
+/// Their next words: with a live speech to text (`live`), as they speak; otherwise each piece at
+/// a short pause goes to the speech to text meanwhile, so that when they stop only the last piece
+/// is left. The text, whether the call ended, and when they stopped. A live connection that
+/// breaks is dropped, and that turn transcribed by pieces.
+#[allow(clippy::too_many_arguments)]
+fn hear(core: &Arc<Core>, calls: &Arc<Calls>, call_id: &str, silence: Duration, start: Vec<i16>, language: &str, live: &mut Option<crate::live::Live>) -> Result<(String, bool, std::time::Instant), String> {
+    if let Some(l) = live.as_ref() {
+        let (text, ended, at, broken) = hear_live(core, calls, call_id, silence, start, language, l)?;
+        if let Some(why) = broken {
+            log::warn!("live speech to text stopped ({why}): transcribed by pieces from now on");
+            *live = None;
+        }
+        *LAST_LIVE.lock().unwrap() = true;
+        return Ok((text, ended, at));
+    }
+    *LAST_LIVE.lock().unwrap() = false;
+    hear_pieces(core, calls, call_id, silence, start, language)
+}
+
+/// Whether the last turn was heard live.
+static LAST_LIVE: Mutex<bool> = Mutex::new(false);
+
+/// A silence this long after a piece that ends a sentence ("…?", "….") is the end of their turn:
+/// no need to wait for `silence_ms`.
+const EARLY_END: Duration = Duration::from_millis(350);
+
+fn hear_live(core: &Arc<Core>, calls: &Arc<Calls>, call_id: &str, silence: Duration, start: Vec<i16>, language: &str, l: &crate::live::Live) -> Result<(String, bool, std::time::Instant, Option<String>), String> {
+    use crate::live::Heard;
+    // What it said after the last turn (its own pause events) is no part of this one.
+    while l.heard.try_recv().is_ok() {}
+    if !start.is_empty() {
+        l.send(&start);
+    }
+    let mut words: Vec<String> = vec![];
+    let mut end = false;
+    let mut broken: Option<String> = None;
+    let take = |h: Heard, words: &mut Vec<String>, end: &mut bool, broken: &mut Option<String>| match h {
+        Heard::Words { text, end: e } => {
+            if !text.is_empty() {
+                words.push(text);
+            }
+            *end |= e && !words.is_empty();
+        }
+        Heard::End => *end |= !words.is_empty(),
+        Heard::Broken(why) => *broken = Some(why),
+    };
+    let (got, ended, _, _) = calls.listen_pieces(call_id, Duration::from_secs(30), silence, false, start, &mut |_| {}, &mut |chunk, _, _| {
+        if broken.is_none() && !chunk.is_empty() && !l.send(chunk) {
+            broken = Some("the connection closed".into());
+        }
+        while let Ok(h) = l.heard.try_recv() {
+            take(h, &mut words, &mut end, &mut broken);
+        }
+        end && broken.is_none()
+    })?;
+    let heard_at = std::time::Instant::now();
+    if broken.is_none() && !end && got.len() >= RATE as usize / 4 {
+        // Our own pause detection ended it first: what the service has so far, at once.
+        l.finalize();
+        let until = std::time::Instant::now() + Duration::from_millis(700);
+        while !end && broken.is_none() {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            match l.heard.recv_timeout(left) {
+                Ok(h) => take(h, &mut words, &mut end, &mut broken),
+                Err(_) => break,
+            }
+        }
+    }
+    let text = if broken.is_some() && got.len() >= RATE as usize / 4 {
+        // Broken on the way: this turn transcribed in one go.
+        clean_heard(crate::voice::transcribe(core, calls, crate::voice::Audio::Pcm(&got), language)?["text"].as_str().unwrap_or(""))
+    } else {
+        clean_heard(&words.join(" "))
+    };
+    *LAST_STT_MS.lock().unwrap() = heard_at.elapsed().as_millis() as u64;
+    Ok((text, ended, heard_at, broken))
+}
+
+fn hear_pieces(core: &Arc<Core>, calls: &Arc<Calls>, call_id: &str, silence: Duration, start: Vec<i16>, language: &str) -> Result<(String, bool, std::time::Instant), String> {
     let (tx, rx) = std::sync::mpsc::channel::<Vec<i16>>();
+    // Pieces sent, pieces transcribed, and the last one's words.
+    let progress: Mutex<(usize, usize, String)> = Mutex::new((0, 0, String::new()));
     std::thread::scope(|sc| {
-        let worker = sc.spawn(move || -> Result<Vec<String>, String> {
+        let worker = sc.spawn(|| -> Result<Vec<String>, String> {
             let mut texts = vec![];
             for piece in rx {
                 let t = crate::voice::transcribe(core, calls, crate::voice::Audio::Pcm(&piece), language)?;
-                texts.push(clean_heard(t["text"].as_str().unwrap_or("")));
+                let text = clean_heard(t["text"].as_str().unwrap_or(""));
+                {
+                    let mut p = progress.lock().unwrap();
+                    p.1 += 1;
+                    if !text.is_empty() {
+                        p.2 = text.clone();
+                    }
+                }
+                texts.push(text);
             }
             Ok(texts)
         });
-        let listened = calls.listen_pieces(call_id, Duration::from_secs(30), silence, false, start, &mut |piece| {
-            let _ = tx.send(piece.to_vec());
-        });
+        let listened = calls.listen_pieces(
+            call_id,
+            Duration::from_secs(30),
+            silence,
+            false,
+            start,
+            &mut |piece| {
+                progress.lock().unwrap().0 += 1;
+                let _ = tx.send(piece.to_vec());
+            },
+            // Their last piece is transcribed and ends a sentence, and nothing came since.
+            &mut |_, quiet, spoke_since| {
+                if spoke_since || quiet < EARLY_END {
+                    return false;
+                }
+                let p = progress.lock().unwrap();
+                p.0 > 0 && p.0 == p.1 && p.2.ends_with(['.', '?', '!', '…'])
+            },
+        );
         let heard_at = std::time::Instant::now();
         let sent_any = match &listened {
-            Ok((all, _, from)) => {
+            Ok((all, _, from, voice_after)) => {
                 let last = &all[*from..];
-                // A last piece too short to be words (a click, a breath) is left out, unless it is all.
-                if last.len() >= RATE as usize / 4 || (*from > 0 && last.len() >= RATE as usize / 10) {
+                // The last piece only if they spoke in it (after a piece, often only silence is left).
+                let send = *voice_after && (last.len() >= RATE as usize / 4 || (*from > 0 && last.len() >= RATE as usize / 10));
+                if send {
                     let _ = tx.send(last.to_vec());
                 }
-                *from > 0 || last.len() >= RATE as usize / 4
+                *from > 0 || send
             }
             Err(_) => false,
         };
         drop(tx);
         let texts = worker.join().map_err(|_| "the speech to text stopped".to_string())?;
         *LAST_STT_MS.lock().unwrap() = heard_at.elapsed().as_millis() as u64;
-        let (_, ended, _) = listened?;
+        let (_, ended, _, _) = listened?;
         let text = if sent_any { texts?.into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ") } else { String::new() };
         Ok((text, ended, heard_at))
     })
@@ -395,32 +512,43 @@ fn answer(core: &Arc<Core>, calls: &Arc<Calls>, call_id: &str, run: &Run, system
                 if cut.load(Ordering::SeqCst) {
                     continue;
                 }
-                let samples = crate::voice::speak(&core.dir, &sentence, language)?;
-                if cut.load(Ordering::SeqCst) {
-                    continue;
-                }
-                calls.say(call_id, samples, false)?;
-                if first {
-                    first = false;
-                    run.reply_ms.lock().unwrap().push(heard_at.elapsed().as_millis() as u64);
-                    run.steps.lock().unwrap().push(json!({
-                        "speech_to_text": *LAST_STT_MS.lock().unwrap(),
-                        "model": sentence_at.duration_since(asked).as_millis() as u64,
-                        "voice": sentence_at.elapsed().as_millis() as u64,
-                    }));
-                }
+                // Played as the voice comes (services that stream it): the first words go out
+                // before the sentence is all made.
+                let mut queued = Ok(());
+                crate::voice::speak_stream(&core.dir, &sentence, language, &mut |samples| {
+                    if queued.is_err() || cut.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    queued = calls.say(call_id, samples, false).map(|_| ());
+                    if first && queued.is_ok() {
+                        first = false;
+                        run.reply_ms.lock().unwrap().push(heard_at.elapsed().as_millis() as u64);
+                        run.steps.lock().unwrap().push(json!({
+                            "speech_to_text": *LAST_STT_MS.lock().unwrap(),
+                            "live": *LAST_LIVE.lock().unwrap(),
+                            "model": sentence_at.duration_since(asked).as_millis() as u64,
+                            "voice": sentence_at.elapsed().as_millis() as u64,
+                        }));
+                    }
+                })?;
+                queued?;
             }
             Ok(())
         });
         // Watches what is said: their voice over it stops it.
         let watcher = sc.spawn(|| calls.wait_said(call_id, barge, &more, &cut));
         let mut buf = String::new();
+        let mut nothing_yet = true;
         let written = crate::voice::think_stream(&core.dir, system, turns, tokens, &mut |piece| {
             if cut.load(Ordering::SeqCst) {
                 return;
             }
             buf.push_str(piece);
-            while let Some(sentence) = next_sentence(&mut buf, false) {
+            loop {
+                // The very first words as soon as a clause is there: the first sound comes sooner.
+                let next = next_sentence(&mut buf, false).or_else(|| if nothing_yet { first_clause(&mut buf) } else { None });
+                let Some(sentence) = next else { break };
+                nothing_yet = false;
                 let _ = tx.send(sentence);
             }
         });
@@ -439,6 +567,14 @@ fn answer(core: &Arc<Core>, calls: &Arc<Calls>, call_id: &str, run: &Run, system
         }
         Ok(Answer { text, done: done && over.is_none(), cut: over })
     })
+}
+
+/// The first clause of an answer, up to a comma once it has a few words (20 characters), so that
+/// the agent starts speaking before its first sentence is all written.
+fn first_clause(buf: &mut String) -> Option<String> {
+    let at = buf.match_indices(", ").map(|(i, _)| i).find(|i| *i >= 20 && !buf[..*i].contains(END))?;
+    let clause: String = buf.drain(..at + 1).collect();
+    Some(clause.trim().to_string()).filter(|c| !c.is_empty())
 }
 
 /// The next sentence to say from what the model wrote so far (taken out of `buf`): up to a
@@ -497,6 +633,10 @@ mod tests {
         assert_eq!(super::next_sentence(&mut b, false).as_deref(), Some("Il coûte 3.5 euros !"));
         assert_eq!(super::next_sentence(&mut b, false).as_deref(), Some("Au revoir."));
         assert_eq!(super::next_sentence(&mut b, true), None);
+        let mut b = String::from("Bonjour Jules et bienvenue, ravi de t'entendre");
+        assert_eq!(super::first_clause(&mut b).as_deref(), Some("Bonjour Jules et bienvenue,"));
+        let mut b = String::from("Oui, bien sûr");
+        assert_eq!(super::first_clause(&mut b), None, "too short to start on");
         let mut long = format!("{}, {}", "a".repeat(100), "b".repeat(50));
         assert_eq!(super::next_sentence(&mut long, false).map(|s| s.len()), Some(101));
         // Never "the user" aloud: the name given, or "the person you answer for".

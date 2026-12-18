@@ -626,3 +626,72 @@ Corrections faites grâce à ces appels :
 
 Amélioration notée : sans consigne, l'agent parle de « l'utilisateur » (« je transmettrai à
 l'utilisateur ») ; il devrait dire le nom du compte ou « la personne pour qui je réponds ».
+
+## 17. Appels en temps réel (18 décembre 2026)
+
+### Ce qui a changé
+
+L'agent d'appel ne travaille plus d'une traite :
+
+1. **Transcription pendant que la personne parle** : à chaque petite pause (0,25 s), le morceau
+   déjà dit part à la transcription ; quand elle s'arrête (`silence_ms`, 700 ms par défaut), il ne
+   reste que le dernier morceau.
+2. **Réponse du modèle en flux** : lue au fil de l'écriture (tous les services au format OpenAI,
+   et Anthropic). Chaque phrase est lue à voix haute et jouée pendant que la suivante s'écrit.
+3. **Coupure de parole** : la voix de la personne par-dessus l'agent (0,35 s) l'arrête aussitôt ;
+   il écoute depuis son premier mot, et le modèle sait où il a été coupé (`barge_in`, activé par
+   défaut).
+4. **Mesure** : `agent_status` donne `reply_ms` (chaque réponse, la médiane, la pire) et
+   `reply_steps_ms` (transcription, modèle, voix).
+5. Les annotations du modèle de transcription (« [silence] », « (rires) », génériques de
+   sous-titres inventés sur du bruit) sont retirées.
+
+### Mesuré en réel (Instagram, PC de test : Intel i7-8565U, 4 cœurs, 2018)
+
+| Étape | Temps |
+|---|---|
+| Transcription locale (whisper small) d'une phrase courte | **5,0 s** |
+| Modèle jusqu'à la première phrase | 0,9 s |
+| Voix de la première phrase | 0,4 s |
+| **Total, de la fin de la phrase de la personne au premier son de l'agent** | **6,3 s** |
+
+La coupure de parole a fonctionné pendant l'appel.
+
+**Le goulot est la transcription locale** sur un processeur modeste. Avec une transcription en
+ligne (Groq whisper-large-v3-turbo, Deepgram), elle tombe à quelques centaines de ms : le total
+attendu est d'environ 1,5 s avec la chaîne actuelle. Un banc de réglages du modèle local (threads,
+fenêtre d'analyse, modèle base contre small) tourne sur GitHub.
+
+### Ce qui reste pour égaler les plateformes vocales
+
+- Transcription en ligne en continu (Deepgram live, flux websocket) : les mots arrivent pendant
+  qu'on parle, sans attendre les pauses.
+- Détection de fin de tour par un modèle (comme Smart Turn de Pipecat) plutôt que par le silence.
+- Voix en flux (premier son avant la fin de la synthèse de la phrase).
+- Modèle parole-à-parole (OpenAI Realtime) en option.
+
+## 18. Comparaison avec la concurrence (recherche du 18 décembre 2026)
+
+Les sources ont été lues en ligne ; les latences annoncées sont celles des pages des éditeurs, non
+vérifiées de façon indépendante.
+
+| | mosaik-mcp | Unipile | Whapi / Green API | WATI / API WhatsApp officielle | Vapi / Retell / Bland (voix) |
+|---|---|---|---|---|---|
+| Réseaux | 6 (WhatsApp, Instagram, Messenger, Telegram, Signal, Discord) | LinkedIn, WhatsApp, Instagram, Messenger, Telegram, e-mail | WhatsApp (Green : + Telegram) | WhatsApp | téléphone |
+| Où | local, sur l'ordinateur | cloud | cloud | cloud | cloud |
+| Prix | Free / 12 € / 25 € par mois | 49 €/mois pour 10 comptes, puis 3 à 5 € par compte | ~35 $ par numéro | abonnement + facturation Meta au message | 0,05 à 0,14 $/min + modèle + voix |
+| Appels avec agent IA | oui, avec le modèle de l'utilisateur | non | non | non | oui |
+| Latence vocale annoncée | 6,3 s mesurés (transcription locale), ~1,5 s visé en ligne | – | – | – | ~400 à 800 ms |
+
+**Ce que mosaik-mcp a en plus** : six réseaux personnels dans un seul outil local ; lecture
+gratuite et illimitée ; pas de frais à la minute ni au message ; agent d'appel avec le modèle de
+son choix ; transcription locale ; limites d'envoi, arrêt d'urgence et journal ; réponse
+automatique aux appels entrants.
+
+**Ce qui manque, par priorité** :
+1. Temps de réponse des appels : transcription en ligne en continu, fin de tour par modèle.
+2. Publier les temps mesurés (médiane, pire cas).
+3. Binaires signés pour macOS et Windows.
+4. Équipes : plusieurs utilisateurs, rôles.
+5. Conformité : information sur l'enregistrement des appels et sur l'IA, RGPD.
+6. Le risque de clients non officiels (bannissement), à dire clairement aux professionnels.

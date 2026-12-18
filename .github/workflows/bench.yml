@@ -4,6 +4,7 @@ name: Bench local speech to text
 
 on:
   push:
+    paths: [rust/omnicore/src/transcribe.rs, .github/workflows/bench.yml]
   workflow_dispatch:
 
 permissions:

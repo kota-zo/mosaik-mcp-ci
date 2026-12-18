@@ -302,6 +302,42 @@ pub fn speak(dir: &Path, words: &str, language: &str) -> Result<Vec<i16>, String
     }
 }
 
+/// `speak`, handed as it comes where the service streams it (the call agent plays it meanwhile).
+pub fn speak_stream(dir: &Path, words: &str, language: &str, on: &mut dyn FnMut(Vec<i16>)) -> Result<(), String> {
+    let s = Settings::load(dir);
+    let p = &s.text_to_speech;
+    let lang = if language.is_empty() { p.language.as_str() } else { language };
+    match p.provider.as_str() {
+        "system" | "" => {
+            on(calls::system_speak(dir, words, lang)?);
+            Ok(())
+        }
+        _ => crate::providers::speak_stream(&p.call(&s.trusted_env, |x| x.tts_model), words, lang, on),
+    }
+}
+
+/// Opens the connections to the services a call will use (model, voice, speech to text) before
+/// the first turn needs them.
+pub fn warm(dir: &Path) {
+    let s = Settings::load(dir);
+    let mut bases = vec![];
+    if !s.ai.provider.is_empty() && s.ai.provider != "off" {
+        bases.push(s.ai.call(&s.trusted_env, |x| x.llm_model).base);
+    }
+    if !matches!(s.text_to_speech.provider.as_str(), "" | "system") {
+        let c = s.text_to_speech.call(&s.trusted_env, |x| x.tts_model);
+        bases.push(if c.service == "elevenlabs" { "https://api.elevenlabs.io/v1".into() } else { c.base });
+    }
+    if !matches!(s.speech_to_text.provider.as_str(), "" | "local" | "deepgram") {
+        bases.push(s.speech_to_text.call(&s.trusted_env, |x| x.stt_model).base);
+    }
+    bases.sort();
+    bases.dedup();
+    for b in bases {
+        std::thread::spawn(move || crate::providers::warm(&b));
+    }
+}
+
 /// One short request to each service set (and this computer's voice and model), to check keys
 /// and addresses: what works, what doesn't and why.
 pub fn test(core: &Core, calls: &Calls) -> Value {
@@ -356,6 +392,20 @@ pub fn think_stream(dir: &Path, system: &str, turns: &[(String, String)], max_to
 }
 
 // ---- Speech to text ----
+
+/// A live speech to text for the call agent, when the one set can transcribe as they speak
+/// (Deepgram): opened for the call. `None`: transcribed by pieces instead.
+pub fn live(core: &Core, language: &str, endpointing_ms: u64) -> Option<Result<crate::live::Live, String>> {
+    let s = Settings::load(&core.dir);
+    let p = &s.speech_to_text;
+    if p.provider != "deepgram" || core.engine.mcp_tier() < omnicore::McpTier::Pro {
+        return None;
+    }
+    let call = p.call(&s.trusted_env, |x| x.stt_model);
+    let key = call.key.clone()?;
+    let lang = if language.is_empty() { p.language.as_str() } else { language };
+    Some(crate::live::Live::open(crate::live::deepgram_url(&call.base, &call.model, lang, endpointing_ms), key))
+}
 
 pub enum Audio<'a> {
     Pcm(&'a [i16]),

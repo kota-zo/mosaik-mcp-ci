@@ -101,8 +101,44 @@ fn read(r: Result<ureq::http::Response<ureq::Body>, ureq::Error>, what: &str) ->
     Ok(raw)
 }
 
+/// One HTTP client for every service: its connections are kept and reused, so that a call's
+/// turns don't each pay a new connection (TCP and TLS: 100 to 300 ms a request).
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(std::time::Duration::from_secs(120))).build().into()
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT
+        .get_or_init(|| {
+            ureq::Agent::config_builder()
+                .http_status_as_error(false)
+                .timeout_global(Some(std::time::Duration::from_secs(120)))
+                // Kept a minute: long enough between two turns of a call.
+                .max_idle_age(std::time::Duration::from_secs(60))
+                .build()
+                .into()
+        })
+        .clone()
+}
+
+/// Opens the connection to a service before it is needed (the start of a call): its first
+/// request doesn't wait for it. Whatever the answer.
+pub fn warm(base: &str) {
+    if base.starts_with("http") {
+        let _ = agent().get(base).config().timeout_global(Some(std::time::Duration::from_secs(5))).build().call().map(|r| {
+            let _ = r.into_body().with_config().limit(1 << 16).read_to_vec();
+        });
+    }
+}
+
+/// The 24 kHz sound some services send, at the calls' 16 kHz (linear, 2 samples out of 3).
+fn from_24k(s: &[i16]) -> Vec<i16> {
+    let n = s.len() * 2 / 3;
+    (0..n)
+        .map(|i| {
+            let pos = i as f64 * 1.5;
+            let a = s[pos as usize] as f64;
+            let b = *s.get(pos as usize + 1).unwrap_or(&s[pos as usize]) as f64;
+            (a + (b - a) * pos.fract()) as i16
+        })
+        .collect()
 }
 
 fn wav(samples: &[i16]) -> Vec<u8> {
@@ -343,6 +379,64 @@ pub fn speak(c: &Call, words: &str, lang: &str) -> Result<Vec<i16>, String> {
     }
 }
 
+/// `speak`, the sound handed as it comes (`on`, 16 kHz pieces) where the service streams it
+/// (ElevenLabs, Deepgram, OpenAI): the first words are played before the rest is made. Others
+/// hand it whole.
+pub fn speak_stream(c: &Call, words: &str, lang: &str, on: &mut dyn FnMut(Vec<i16>)) -> Result<(), String> {
+    let (req, rate24, what) = match c.service {
+        "elevenlabs" => {
+            let key = need_key(c)?;
+            let voice = if c.voice.is_empty() { "21m00Tcm4TlvDq8ikWAM" } else { c.voice.as_str() };
+            let model = if c.model.is_empty() { "eleven_flash_v2_5" } else { c.model.as_str() };
+            let mut body = json!({ "text": words, "model_id": model });
+            if lang.len() == 2 {
+                body["language_code"] = json!(lang);
+            }
+            let url = format!("https://api.elevenlabs.io/v1/text-to-speech/{voice}/stream?output_format=pcm_16000&optimize_streaming_latency=3");
+            (agent().post(&url).header("xi-api-key", key.trim()).header("content-type", "application/json").send(body.to_string()), false, "ElevenLabs")
+        }
+        "deepgram" => {
+            let key = need_key(c)?;
+            let model = if c.voice.is_empty() { c.model.clone() } else { c.voice.clone() };
+            let url = format!("{}/speak?model={model}&encoding=linear16&sample_rate=16000&container=none", c.base);
+            (agent().post(&url).header("authorization", &format!("Token {key}")).header("content-type", "application/json").send(json!({ "text": words }).to_string()), false, "Deepgram text to speech")
+        }
+        "openai" => {
+            let key = need_key(c)?;
+            let voice = if c.voice.is_empty() { "alloy" } else { &c.voice };
+            let body = json!({ "model": c.model, "voice": voice, "input": words, "response_format": "pcm" });
+            (agent().post(&format!("{}/audio/speech", c.base)).header("authorization", &format!("Bearer {key}")).header("content-type", "application/json").send(body.to_string()), true, "OpenAI text to speech")
+        }
+        _ => {
+            on(speak(c, words, lang)?);
+            return Ok(());
+        }
+    };
+    let resp = req.map_err(|e| format!("{what}: {e}"))?;
+    if resp.status().as_u16() != 200 {
+        return read(Ok(resp), what).map(|_| ());
+    }
+    let mut body = resp.into_body();
+    let mut r = body.with_config().limit(50 << 20).reader();
+    // About 0.1 s at a time; an odd byte waits for its pair.
+    let mut buf = vec![0u8; if rate24 { 4800 } else { 3200 }];
+    let mut carry: Vec<u8> = vec![];
+    loop {
+        let n = std::io::Read::read(&mut r, &mut buf).map_err(|e| format!("{what}: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        carry.extend_from_slice(&buf[..n]);
+        let even = carry.len() & !1;
+        let samples: Vec<i16> = carry[..even].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        carry.drain(..even);
+        if !samples.is_empty() {
+            on(if rate24 { from_24k(&samples) } else { samples });
+        }
+    }
+    Ok(())
+}
+
 // ---- A model that thinks ----
 
 /// One answer of a chat model: `system` sets who it is, `turns` alternate ("user", "assistant").
@@ -485,6 +579,14 @@ mod tests {
                     "{}".to_string()
                 } else if path.contains("/listen") {
                     json!({ "results": { "channels": [{ "alternatives": [{ "transcript": "bonjour deepgram" }], "detected_language": "fr" }] } }).to_string()
+                } else if path.contains("/speak") || path.ends_with("/audio/speech") {
+                    // 0.3 s of sound (raw 16-bit; at 24 kHz for /audio/speech's pcm).
+                    let n = if path.ends_with("/audio/speech") { 7200 } else { 4800 };
+                    let raw: Vec<u8> = (0..n).flat_map(|i: i32| ((i % 100) as i16 * 100).to_le_bytes()).collect();
+                    let mut c = c;
+                    let _ = write!(c, "HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", raw.len());
+                    let _ = c.write_all(&raw);
+                    continue;
                 } else if path.ends_with("/audio/transcriptions") {
                     json!({ "text": format!("heard {} bytes", body.len()) }).to_string()
                 } else if path.ends_with("/chat/completions") && serde_json::from_slice::<Value>(&body).unwrap()["stream"] == true {
@@ -532,6 +634,19 @@ mod tests {
         let n: usize = t["text"].as_str().unwrap().split(' ').nth(1).unwrap().parse().unwrap();
         assert!(n > 5 && n < 1000, "the file and its fields, as multipart");
         assert_eq!(think(&call("openai", "m"), "be brief", &[("user".into(), "hi".into())], 10).unwrap(), "2 turns");
+        // The voice handed as it comes, at 16 kHz whatever the service sends.
+        for (service, model) in [("deepgram", "aura-2-thalia-en"), ("openai", "gpt-4o-mini-tts")] {
+            let mut got = 0usize;
+            let mut pieces = 0;
+            speak_stream(&call(service, model), "Bonjour.", "fr", &mut |s| {
+                got += s.len();
+                pieces += 1;
+            })
+            .unwrap();
+            assert_eq!(got, 4800, "{service}: 0.3 s at 16 kHz");
+            assert!(pieces >= 1);
+        }
+        assert_eq!(from_24k(&[0, 300, 600, 900, 1200, 1500]), vec![0, 450, 900, 1350]);
         // Streamed: handed piece by piece; a service that ignores it, in one piece.
         let mut pieces = vec![];
         let all = think_stream(&call("openai", "m"), "be brief", &[("user".into(), "hi".into())], 10, &mut |p| pieces.push(p.to_string())).unwrap();

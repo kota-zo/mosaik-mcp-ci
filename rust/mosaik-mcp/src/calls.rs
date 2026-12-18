@@ -471,14 +471,19 @@ impl Calls {
     /// Waits for the other side to speak and stop: their words as samples, and whether the call
     /// ended meanwhile. `fresh`: forget what was said before this call.
     pub fn listen(&self, id: &str, max: Duration, silence: Duration, fresh: bool) -> Result<(Vec<i16>, bool), String> {
-        self.listen_pieces(id, max, silence, fresh, vec![], &mut |_| {}).map(|(got, ended, _)| (got, ended))
+        self.listen_pieces(id, max, silence, fresh, vec![], &mut |_| {}, &mut |_, _, _| false).map(|(got, ended, _, _)| (got, ended))
     }
 
     /// `listen`, handing each piece of what they say at every short pause (`PIECE_GAP`) while they
     /// go on, so it can be transcribed meanwhile: when they stop, only the last piece is left.
     /// `start`: what they were already saying (words said over the agent, see `wait_said`).
-    /// Returns all the samples, whether the call ended, and where the last piece starts.
-    pub fn listen_pieces(&self, id: &str, max: Duration, silence: Duration, fresh: bool, start: Vec<i16>, on_piece: &mut dyn FnMut(&[i16])) -> Result<(Vec<i16>, bool, usize), String> {
+    /// `on_audio`: each bit of sound as it comes, with how long they have been quiet and whether
+    /// they spoke since the last piece (a live speech to text, or the words of the pieces); true
+    /// ends the listening there (they finished).
+    /// Returns all the samples, whether the call ended, where the last piece starts, and whether
+    /// there is voice after it (only silence left: nothing more to transcribe).
+    #[allow(clippy::type_complexity)]
+    pub fn listen_pieces(&self, id: &str, max: Duration, silence: Duration, fresh: bool, start: Vec<i16>, on_piece: &mut dyn FnMut(&[i16]), on_audio: &mut dyn FnMut(&[i16], Duration, bool) -> bool) -> Result<(Vec<i16>, bool, usize, bool), String> {
         let line = self.line(id)?;
         {
             // Only what was said lately, and after what we said: sound heard while saying
@@ -496,6 +501,7 @@ impl Calls {
         let mut pre: VecDeque<i16> = VecDeque::new();
         let mut last_voice = Instant::now();
         let mut piece_from = 0usize;
+        let mut voice_after_piece = speaking;
         // The noise floor of this call, so a noisy line isn't taken for speech.
         let mut detector = Voice::new();
         loop {
@@ -505,6 +511,9 @@ impl Calls {
             let chunk = if !speaking && !line.say.lock().unwrap().is_empty() { vec![] } else { chunk };
             for f in chunk.chunks(FRAME) {
                 let voice = detector.hears(f);
+                if voice {
+                    voice_after_piece = true;
+                }
                 if speaking {
                     got.extend_from_slice(f);
                     if voice {
@@ -521,13 +530,16 @@ impl Calls {
                     pre.drain(..extra);
                 }
             }
-            if ended || begun.elapsed() >= max || (speaking && last_voice.elapsed() >= silence) {
-                return Ok((got, ended, piece_from));
+            let quiet = if speaking { last_voice.elapsed() } else { Duration::ZERO };
+            let told_done = (!chunk.is_empty() || speaking) && on_audio(&chunk, quiet, voice_after_piece) && speaking;
+            if ended || told_done || begun.elapsed() >= max || (speaking && quiet >= silence) {
+                return Ok((got, ended, piece_from, voice_after_piece));
             }
             // A short pause in the middle: the piece so far goes to be transcribed.
-            if speaking && last_voice.elapsed() >= PIECE_GAP && got.len() - piece_from >= PIECE_MIN {
+            if speaking && quiet >= PIECE_GAP && got.len() - piece_from >= PIECE_MIN && voice_after_piece {
                 on_piece(&got[piece_from..]);
                 piece_from = got.len();
+                voice_after_piece = false;
             }
             std::thread::sleep(Duration::from_millis(40));
         }
