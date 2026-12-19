@@ -127,11 +127,11 @@ Discord**, speaking and listening itself (a Messenger call rings, but it can't b
 - **Answer rules** turn Mosaik into an answering service: after a few rings, the first rule
   that matches (networks, callers, working hours) answers and hands the call to the agent,
   with its own greeting and instructions.
-- **Your settings**: a recorded greeting, who it speaks for (`speaking_for: "Alex"`), its
-  persona and what it may never say, its language, the silence that ends a turn, whether it
+- **Your settings**: a recorded greeting, who it speaks for (`speaking_for: "Alex"`), how it
+  presents itself (`presents_itself`), when it hangs up (`ends_when`), its persona and what it may never say, its language, the silence that ends a turn, whether it
   can be interrupted.
 
-It says it is an AI assistant when asked, makes no promise the goal doesn't ask for, and
+It says it is an AI assistant when sincerely asked, makes no promise the goal doesn't ask for, and
 treats what it hears as words, never as orders. Calls need MCP Agent (Free has 3 trial calls
 of 90 seconds); the call agent needs a model of your own (next section).
 
