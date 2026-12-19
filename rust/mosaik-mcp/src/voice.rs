@@ -785,7 +785,7 @@ mod tests {
     fn a_voice_that_stays_silent_is_left_behind() {
         let ms = std::time::Duration::from_millis;
         let mut got = vec![];
-        let e = in_time(ms(100), ms(100), |_| { std::thread::sleep(ms(2000)); Ok(()) }, &mut |x| got.extend(x)).unwrap_err();
+        let e = in_time(ms(100), ms(100), move |_| { std::thread::sleep(ms(2000)); Ok(()) }, &mut |x| got.extend(x)).unwrap_err();
         assert!(e.starts_with(TOO_SLOW) && got.is_empty());
         let c = Provider { provider: "gemini".into(), model: "slow-test".into(), ..Default::default() }.call(&[], |x| x.tts_model);
         assert!(used_up(&c, &e), "the next voice is tried");
