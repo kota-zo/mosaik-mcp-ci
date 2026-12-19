@@ -1976,6 +1976,29 @@ mod tests {
     }
 
     #[test]
+    fn the_next_account_never_calls_under_the_last_ones_id() {
+        for slot in [0, 2] {
+            let (dir, ig) = account(&format!("ownid{slot}"), slot);
+            let is = |pk: &str| ig.inbox.set_setting(&ig.skey("user_id"), pk);
+            is("111");
+            ig.keep_own_id("native.fbid", "17840000000000111");
+            ig.keep_own_id("fbid_v2", "17841000000000111");
+            assert_eq!(ig.own_id_kept("native.fbid").as_deref(), Some("17840000000000111"));
+            // Another account logged in over it: the ID is asked again.
+            is("222");
+            assert_eq!(ig.own_id_kept("native.fbid"), None);
+            assert_eq!(ig.own_id_kept("fbid_v2"), None);
+            // Kept by an older version, without its account: not trusted.
+            ig.inbox.set_setting(&ig.skey("native.fbid"), "17840000000000111");
+            assert_eq!(ig.own_id_kept("native.fbid"), None);
+            ig.logout();
+            assert_eq!(ig.inbox.setting(&ig.skey("native.fbid")), None);
+            assert_eq!(ig.inbox.setting(&ig.skey("fbid_v2")), None);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
     fn a_refused_session_asks_to_log_in_again() {
         let (dir, ig) = account("refused", 0);
         ig.inbox.set_setting(&ig.skey("native.token"), "Bearer IGT:2:e30=");

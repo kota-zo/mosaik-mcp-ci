@@ -46,6 +46,7 @@ mod providers;
 mod voice;
 mod live;
 mod tips;
+mod wake;
 
 use std::io::{BufRead, Read, Write};
 use std::path::PathBuf;
@@ -169,6 +170,7 @@ fn main() {
         "whisper" => whisper_cmd(&dir, &rest),
         "voice" => voice_cmd(&dir, &rest),
         "webhook" | "webhooks" => webhook_cmd(&dir, &rest),
+        "wake" => wake_cmd(&dir, &rest),
         "connect" => connect_cmd(&dir, &rest),
         // The REST API's OpenAPI 3.1 document, for a client generator (also GET /v1/openapi.json).
         "openapi" => {
@@ -848,6 +850,33 @@ fn connect_cmd(dir: &std::path::Path, rest: &[String]) -> i32 {
             }
         }
     }
+}
+
+/// The command run when a call rings (wake.rs): set, shown, tried with a made-up call, removed.
+fn wake_cmd(dir: &std::path::Path, rest: &[String]) -> i32 {
+    match rest.first().map(String::as_str) {
+        None | Some("show") => println!("{}", wake::load(dir).map_or_else(|| i18n::t("No command runs when a call rings.").to_string(), |w| w.command)),
+        Some("set") => match wake::set(dir, &rest[1..].join(" ")) {
+            Ok(()) => println!("{}", i18n::t("This command will run each time a call rings, while mosaik-mcp runs. Try it: mosaik-mcp wake test")),
+            Err(e) => fatal(&e),
+        },
+        Some("test") => {
+            let Some(w) = wake::load(dir) else { fatal(i18n::t("No command runs when a call rings.")) };
+            let r = wake::run(dir, &w, &json!({ "call_id": "test", "network": "whatsapp", "who": "Test", "outgoing": false, "video": false }));
+            print!("{}", std::fs::read_to_string(dir.join("logs").join("wake.log")).unwrap_or_default());
+            match r {
+                Ok(end) => println!("{end}"),
+                Err(e) => fatal(&e),
+            }
+        }
+        Some("off") => match wake::off(dir) {
+            Ok(true) => println!("{}", i18n::t("Removed.")),
+            Ok(false) => println!("{}", i18n::t("No command runs when a call rings.")),
+            Err(e) => fatal(&e.to_string()),
+        },
+        _ => fatal("wake set '<command>' | wake show | wake test | wake off"),
+    }
+    0
 }
 
 /// Webhooks, at the terminal: add <url> [types…] (its secret shown once), list, remove <id>.

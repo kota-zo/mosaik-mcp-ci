@@ -247,14 +247,28 @@ impl Wa {
         }
     }
 
-    /// The next step of a login in progress (waits up to 3 minutes).
-    pub async fn next_login_event(&self) -> LoginEvent {
-        let mut rx = self.login_rx.lock().await;
-        match tokio::time::timeout(Duration::from_secs(180), rx.recv()).await {
-            Ok(Some(e)) => e,
-            Ok(None) => LoginEvent::Failed("login ended".into()),
-            Err(_) => LoginEvent::Failed("The code expired. Start again.".into()),
+    /// The next step of a login in progress (waits up to 3 minutes), while `alive`: a login
+    /// given up (its terminal closed) must not take the code meant for the next one.
+    pub async fn next_login_event(&self, alive: impl Fn() -> bool) -> LoginEvent {
+        let gone = || LoginEvent::Failed("login session ended, start again".into());
+        let until = tokio::time::Instant::now() + Duration::from_secs(180);
+        while tokio::time::Instant::now() < until {
+            // Let go of between two looks, so that a newer login gets its turn.
+            let mut rx = self.login_rx.lock().await;
+            if !alive() {
+                return gone();
+            }
+            match tokio::time::timeout(Duration::from_millis(400), rx.recv()).await {
+                Ok(Some(e)) if alive() => return e,
+                Ok(Some(e)) => {
+                    let _ = self.login_tx.send(e);
+                    return gone();
+                }
+                Ok(None) => return LoginEvent::Failed("login ended".into()),
+                Err(_) => {}
+            }
         }
+        LoginEvent::Failed("The code expired. Start again.".into())
     }
 
     /// Connects: resumes the saved session, or links a new one (pair: Some(phone) for a
@@ -1518,6 +1532,28 @@ mod pairing_tests {
         assert!(wa[..wa.find("] }").unwrap()].contains("\"ring\""), "whatsapp-rust's \"ring\" feature");
     }
 
+    /// A login given up (Ctrl+C) leaves the code that comes to the login started after it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_login_given_up_takes_no_code() {
+        struct Quiet;
+        impl crate::inbox::ChangeListener for Quiet {
+            fn on_change(&self, _: String) {}
+        }
+        let dir = std::env::temp_dir().join(format!("omni-wa-given-up-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let wa = Wa::new(Arc::new(Inbox::open(&dir, Arc::new(Quiet)).unwrap()), dir.clone(), 0);
+        let on = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let (w, o) = (wa.clone(), on.clone());
+        let old = tokio::spawn(async move { w.next_login_event(|| o.load(std::sync::atomic::Ordering::SeqCst)).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        on.store(false, std::sync::atomic::Ordering::SeqCst);
+        wa.login_tx.send(LoginEvent::Code("ABCD-EFGH".into())).ok().unwrap();
+        let got = tokio::time::timeout(Duration::from_secs(5), wa.next_login_event(|| true)).await.unwrap();
+        assert!(matches!(got, LoginEvent::Code(c) if c == "ABCD-EFGH"));
+        assert!(matches!(old.await.unwrap(), LoginEvent::Failed(_)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Live check of a login's first step by phone number (`WA_LIVE_PHONE`: digits with the
     /// country code): connects in a throwaway folder, waits for WhatsApp's pairing code and
     /// says it came (its shape only, never the code), then stops; nothing is linked unless the
@@ -1540,7 +1576,7 @@ mod pairing_tests {
         tokio::spawn(async move { w.connect(Some(phone)).await });
         let t = std::time::Instant::now();
         loop {
-            match wa.next_login_event().await {
+            match wa.next_login_event(|| true).await {
                 LoginEvent::Code(c) => {
                     let shape: String = c.chars().map(|ch| if ch.is_ascii_alphanumeric() { 'X' } else { ch }).collect();
                     println!("CODE: received after {:.1}s, shaped {shape}", t.elapsed().as_secs_f32());

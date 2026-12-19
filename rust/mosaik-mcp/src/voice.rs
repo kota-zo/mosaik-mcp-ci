@@ -309,8 +309,68 @@ pub fn speak(dir: &Path, words: &str, language: &str) -> Result<Vec<i16>, String
     let lang = if language.is_empty() { p.language.as_str() } else { language };
     match p.provider.as_str() {
         "system" | "" => calls::system_speak(dir, words, lang),
-        _ => crate::providers::speak(&p.call(&s.trusted_env, |x| x.tts_model), words, lang),
+        _ => {
+            let mut why = String::new();
+            for c in voices(p, &s.trusted_env) {
+                match crate::providers::speak(&c, words, lang) {
+                    Ok(v) => return Ok(v),
+                    Err(e) => {
+                        let next = used_up(&c, &e);
+                        why = e;
+                        if !next {
+                            break;
+                        }
+                    }
+                }
+            }
+            fallback(dir, words, lang, &why)
+        }
     }
+}
+
+/// Gemini's other voice models, tried in turn when the default one's quota is used up: a free key
+/// has about 10 sentences a day on each, counted apart.
+const GEMINI_VOICES: [&str; 3] = ["gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"];
+
+/// The models used up lately (not asked again for 10 minutes: a refusal costs time in a call).
+static USED_UP: std::sync::Mutex<Vec<(String, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
+
+/// The voice requests to try, in order: the one set, then, for Gemini with no model chosen by the
+/// user, its other models. Those used up lately are left out, unless all are.
+fn voices(p: &Provider, trusted: &[(String, String)]) -> Vec<crate::providers::Call<'static>> {
+    let first = p.call(trusted, |x| x.tts_model);
+    let mut all = vec![];
+    if first.service == "gemini" && p.model.is_empty() {
+        all.extend(GEMINI_VOICES.iter().filter(|m| **m != first.model).map(|m| {
+            let mut c = p.call(trusted, |x| x.tts_model);
+            c.model = m.to_string();
+            c
+        }));
+    }
+    all.insert(0, first);
+    let mut out = USED_UP.lock().unwrap();
+    out.retain(|(_, t)| t.elapsed() < std::time::Duration::from_secs(600));
+    if all.iter().any(|c| !out.iter().any(|(m, _)| *m == c.model)) {
+        all.retain(|c| !out.iter().any(|(m, _)| *m == c.model));
+    }
+    all
+}
+
+/// Whether another model is worth a try after this error (Gemini's quota); it is noted.
+fn used_up(c: &crate::providers::Call<'static>, e: &str) -> bool {
+    let quota = c.service == "gemini" && e.contains("429");
+    if quota {
+        log::info!("text to speech: {} used up", c.model);
+        USED_UP.lock().unwrap().push((c.model.clone(), std::time::Instant::now()));
+    }
+    quota
+}
+
+/// The computer's own voice when the service chosen refuses (a quota, a rate limit, a network
+/// error): in a call, a voice that changes is better than a person hung up on mid-sentence.
+fn fallback(dir: &Path, words: &str, lang: &str, why: &str) -> Result<Vec<i16>, String> {
+    log::warn!("text to speech: {why}; the computer's voice instead");
+    calls::system_speak(dir, words, lang).map_err(|e| format!("{why} (and the computer's voice: {e})"))
 }
 
 /// `speak`, handed as it comes where the service streams it (the call agent plays it meanwhile).
@@ -323,7 +383,29 @@ pub fn speak_stream(dir: &Path, words: &str, language: &str, on: &mut dyn FnMut(
             on(calls::system_speak(dir, words, lang)?);
             Ok(())
         }
-        _ => crate::providers::speak_stream(&p.call(&s.trusted_env, |x| x.tts_model), words, lang, on),
+        _ => {
+            // Falls back only if nothing was played yet: half a sentence twice would be worse.
+            let mut played = false;
+            let mut why = String::new();
+            for c in voices(p, &s.trusted_env) {
+                let r = crate::providers::speak_stream(&c, words, lang, &mut |x| {
+                    played = true;
+                    on(x)
+                });
+                match r {
+                    Err(e) if !played => {
+                        let next = used_up(&c, &e);
+                        why = e;
+                        if !next {
+                            break;
+                        }
+                    }
+                    r => return r,
+                }
+            }
+            on(fallback(dir, words, lang, &why)?);
+            Ok(())
+        }
     }
 }
 
@@ -656,6 +738,22 @@ pub fn waveform(samples: &[i16]) -> Vec<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Gemini's free quota is per model: the next one is tried, unless the user chose the model.
+    #[test]
+    fn geminis_next_voice_when_one_is_used_up() {
+        let p = Provider { provider: "gemini".into(), ..Default::default() };
+        let all = voices(&p, &[]);
+        assert_eq!(all.len(), 4);
+        assert!(!used_up(&all[0], "Gemini voice: the API answered 500"));
+        assert!(used_up(&all[0], "Gemini voice: the API answered 429 (quota)"));
+        assert_eq!(voices(&p, &[]).iter().map(|c| c.model.as_str()).collect::<Vec<_>>(), GEMINI_VOICES);
+        let own = Provider { provider: "gemini".into(), model: "my-tts".into(), ..Default::default() };
+        assert_eq!(voices(&own, &[]).len(), 1);
+        let other = Provider { provider: "openai".into(), ..Default::default() };
+        assert_eq!(voices(&other, &[]).len(), 1);
+        USED_UP.lock().unwrap().clear();
+    }
 
     #[test]
     fn ogg_opus_round_trip() {

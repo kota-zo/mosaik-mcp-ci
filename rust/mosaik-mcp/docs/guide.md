@@ -58,7 +58,9 @@ browser with every network and the accounts already connected.
 - **Signal**: a QR code (Mosaik becomes a linked device).
 - **Telegram**: your phone number, the code Telegram sends, your 2FA password if you have one.
 - **Discord**: username and password, a QR code, or a session token.
-- **Instagram and Messenger**: a browser window opens on the network's own page; you sign in
+- **Instagram**: username and password, then the code Instagram asks for. Mosaik signs in as
+  Instagram's Android app; a check it can't finish opens Instagram's own page.
+- **Messenger**: a browser window opens on the network's own page; you sign in
   as usual, and it closes by itself once you're in.
 
 Nothing is connected without you: codes and passwords are typed by you, on the network's own
@@ -145,6 +147,25 @@ claude --dangerously-load-development-channels server:mosaik
 their allowlist.) `MOSAIK_MCP_CHANNEL=calls,messages` also pushes new messages; `off` stops it.
 With other apps, use answer rules: they answer without any app open.
 
+**Any other agent, or a script.** With `mosaik-mcp wake`, a command of yours
+runs on this computer each time a call rings: it starts an agent by itself, no session open. For
+example:
+
+```bash
+# Claude Code
+mosaik-mcp wake set 'claude -p "A call is ringing in Mosaik. Find it with the call tool (list) and answer it with the goal: take a message for me." --allowedTools mcp__mosaik__call'
+# any script of yours: the call comes as JSON on its standard input
+mosaik-mcp wake set '~/bin/on-call.sh'
+mosaik-mcp wake test     # runs it now with a made-up call and shows what it printed
+mosaik-mcp wake off
+```
+
+The command also gets `MOSAIK_CALL_ID`, `MOSAIK_NETWORK` and `MOSAIK_CALLER`. The caller's name is
+someone else's text: quote it in a script and never give it to an agent as an instruction. Only
+you can set the command, at the terminal. mosaik-mcp must be running (`mosaik-mcp daemon
+install`). An agent takes a few seconds to start: to be sure a call is picked up, prefer an answer
+rule.
+
 **Real time.** It hears in pieces while the person speaks, the model's answer is said sentence
 by sentence as it is written, the voice plays as it arrives, and it stops at once when it is
 interrupted. Each call reports each answer's time and where it went (`reply_ms`,
@@ -176,6 +197,12 @@ only to its own service. `--model` and `--voice` change the defaults. Speech hea
 service you chose on every plan, the free trial calls included; voice messages transcribed by a
 service need MCP Pro (on your computer, they're free). For the fastest calls:
 speech to text by an API (Deepgram live, Groq or Gemini), a fast model, and a streamed voice.
+
+If the voice service refuses during a call (its free quota is used up, a rate limit, no network),
+the call goes on with the computer's voice rather than hanging up. A free Gemini key
+gives about 10 spoken sentences a day on each of its voice models; Mosaik goes from one to the
+next by itself, which is enough to try a few short calls. For real use, turn on billing for the
+key, pick a paid voice or keep the system's.
 
 ## Automations (MCP Agent)
 

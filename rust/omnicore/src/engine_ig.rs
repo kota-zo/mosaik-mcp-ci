@@ -1105,11 +1105,11 @@ impl Engine {
 
     /// The account's own fbid_v2, which some mutations take as actor_id.
     pub(crate) fn ig_own_fbid(&self, ig: &crate::ig::Ig) -> R<String> {
-        if let Some(f) = self.inbox.setting(&ig.skey("fbid_v2")).filter(|s| !s.is_empty()) {
+        if let Some(f) = ig.own_id_kept("fbid_v2") {
             return Ok(f);
         }
         let me = ig.me().ok_or_else(|| EngineError::msg("unknown Instagram account ID"))?;
-        let key = ig.skey("fbid_v2");
+        let of = ig.clone();
         let ig = ig.clone();
         // The profile query (its variables are `profile_vars`'), or the app's own profile.
         let v = self.rt.block_on(async move { ig.profile_data(&me).await })?;
@@ -1117,7 +1117,7 @@ impl Engine {
         if f.is_empty() || f == "null" {
             return Err(EngineError::msg("unexpected answer from Instagram"));
         }
-        self.inbox.set_setting(&key, &f);
+        of.keep_own_id("fbid_v2", &f);
         Ok(f)
     }
 

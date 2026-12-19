@@ -522,6 +522,23 @@ impl Ig {
         Ok(())
     }
 
+    /// An ID of the account's own kept from Instagram (`name`: native.fbid, fbid_v2), if it was
+    /// read for the account this slot holds now. It is kept with the account it belongs to: a
+    /// slot whose account changed once went on calling under the previous one's ID, and
+    /// Instagram left every JOIN unanswered.
+    pub(crate) fn own_id_kept(&self, name: &str) -> Option<String> {
+        let me = self.me()?;
+        let kept = self.inbox.setting(&self.skey(name))?;
+        let (of, id) = kept.split_once(':')?;
+        (of == me && !id.is_empty()).then(|| id.to_string())
+    }
+
+    pub(crate) fn keep_own_id(&self, name: &str, id: &str) {
+        if let Some(me) = self.me() {
+            self.inbox.set_setting(&self.skey(name), &format!("{me}:{id}"));
+        }
+    }
+
     pub fn disconnect(&self) {
         {
             let mut i = self.lock();
@@ -554,6 +571,8 @@ impl Ig {
             &[
                 "cookies", "user_id", "username", "mypic", "fbid", "device", "rt_device", "browser", "older_threads_at", "posts", "reels",
                 "native.token", "native.mid", "native.rur", "native.www_claim", "native.older_inbox", "mode", "web_ended",
+                // Whom the calls and some mutations say we are: the next account has its own.
+                "native.fbid", "fbid_v2",
             ],
             &["repost"],
         );

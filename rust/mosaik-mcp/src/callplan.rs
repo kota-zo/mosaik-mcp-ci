@@ -216,13 +216,16 @@ pub fn watch(core: Arc<Core>, calls: Arc<crate::calls::Calls>) {
                     let defaults = s.defaults.clone();
                     let _ = std::thread::Builder::new().name("answer rule".into()).spawn(move || answer(core, calls, id, rule, defaults));
                 }
-                if handled.len() > 500 {
-                    let live: HashSet<String> = core.calls.all().iter().filter_map(|c| c["id"].as_str().map(str::to_string)).collect();
-                    handled.retain(|h| live.contains(h));
-                }
+                forget_done(&mut handled, &core.calls.all());
             }
         })
         .expect("answer rules thread");
+}
+
+/// Forgets the calls that no longer ring: an Instagram call goes by its chat's room, the same ID
+/// for every call of that person, whose next calls must be answered too.
+fn forget_done(handled: &mut HashSet<String>, calls: &[Value]) {
+    handled.retain(|h| calls.iter().any(|c| c["id"] == h.as_str() && c["state"] == "ringing"));
 }
 
 fn answer(core: Arc<Core>, calls: Arc<crate::calls::Calls>, id: String, rule: AnswerRule, defaults: Profile) {
@@ -245,6 +248,16 @@ fn answer(core: Arc<Core>, calls: Arc<crate::calls::Calls>, id: String, rule: An
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_next_call_of_the_same_person_is_answered_too() {
+        let call = |state: &str| [json!({ "id": "ig:ROOM:1", "state": state })];
+        let mut handled = HashSet::from(["ig:ROOM:1".to_string()]);
+        forget_done(&mut handled, &call("ringing"));
+        assert!(handled.contains("ig:ROOM:1"), "still the same ring");
+        forget_done(&mut handled, &call("ended"));
+        assert!(handled.is_empty());
+    }
 
     #[test]
     fn a_call_overrides_the_defaults_and_rules_pick_calls() {

@@ -123,6 +123,10 @@ pub fn model_ready(core: &Core) -> Result<(), String> {
     if s.ai.provider.is_empty() || s.ai.provider == "off" {
         return Err("The call agent thinks with the user's own model: voice set {ai: {provider: \"anthropic\" | \"openai\" | \"google\" | \"mistral\" | \"groq\" | \"ollama\" …}} first (mosaik-mcp voice set ai <provider> at the terminal). No call was made.".into());
     }
+    // Nor for an agent with nothing to speak with.
+    if matches!(s.text_to_speech.provider.as_str(), "" | "system") && crate::calls::system_voice(&core.dir).is_none() {
+        return Err("The call agent has no voice: this computer has none to read text. The user can run `mosaik-mcp voice install` (free, runs here, about 165 MB), or set a voice service (mosaik-mcp voice set tts <provider>). No call was placed or answered.".into());
+    }
     Ok(())
 }
 
@@ -206,7 +210,14 @@ pub fn start(core: Arc<Core>, calls: Arc<Calls>, call_id: String, goal: String, 
 }
 
 fn say(core: &Core, calls: &Calls, call_id: &str, run: &Run, words: &str, language: &str) -> Result<(), String> {
-    let samples = crate::voice::speak(&core.dir, words, language)?;
+    // A rate limit (a free plan's few requests a minute) is tried again once after a moment.
+    let samples = match crate::voice::speak(&core.dir, words, language) {
+        Err(e) if e.contains("429") => {
+            std::thread::sleep(Duration::from_millis(1500));
+            crate::voice::speak(&core.dir, words, language)?
+        }
+        r => r?,
+    };
     calls.say(call_id, samples, true)?;
     run.said("agent", words);
     Ok(())
@@ -222,6 +233,9 @@ fn converse(core: &Arc<Core>, calls: &Arc<Calls>, call_id: &str, run: &Run, p: &
     let most_silences = p.silences_before_hangup.unwrap_or(3).clamp(1, 20);
     let tokens = p.max_answer_tokens.unwrap_or(200).clamp(30, 2000);
     let mut turns: Vec<(String, String)> = vec![];
+    // Nothing is thought, said or synthesised before the call is connected (as the app plays
+    // nothing before then): a service that fails then can't hang up a call still joining.
+    calls.wait_up(call_id, crate::calls::PICKUP_WAIT).map_err(|e| format!("{e} (never picked up)"))?;
     // The recording first (it waits for them to pick up), then the agent.
     if let Some(samples) = greeting {
         calls.say(call_id, samples, true)?;

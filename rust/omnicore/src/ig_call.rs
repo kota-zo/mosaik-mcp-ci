@@ -36,6 +36,8 @@ const DOC_ENTER_CALL: (&str, &str) = ("InstagramEnterCallMutation", "28121577240
 /// instagram.com's DGW app ID (also the realtime socket's).
 const DGW_APP: &str = crate::client_id::IG_WEB_APP_ID;
 const JOIN_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long hanging up waits for a JOIN on its way (a HANGUP before its answer is refused).
+const JOIN_SETTLE: Duration = Duration::from_secs(4);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(25);
 const RING_OUT_TIMEOUT: Duration = Duration::from_secs(60);
 const RING_IN_TIMEOUT: Duration = Duration::from_secs(90);
@@ -255,7 +257,7 @@ impl Ig {
     /// Our messaging ID (MW's user IDs), the socket's user and the calls' actor.
     fn call_ids(&self) -> Option<(String, String, String, String)> {
         if self.app_calls() {
-            let me = self.inbox.setting(&self.skey("native.fbid")).unwrap_or_default();
+            let me = self.own_id_kept("native.fbid").unwrap_or_default();
             let pk = self.inbox.setting(&self.skey("user_id")).unwrap_or_default();
             return (!me.is_empty()).then(|| (String::new(), String::new(), pk, me));
         }
@@ -335,10 +337,9 @@ impl Ig {
                 return;
             }
             let Some(n) = self.native() else { return };
-            let key = self.skey("native.fbid");
-            let fbid = match self.inbox.setting(&key).filter(|f| !f.is_empty()) {
+            let fbid = match self.own_id_kept("native.fbid") {
                 Some(f) => Ok(f),
-                None => n.own_fbid().await.inspect(|f| self.inbox.set_setting(&key, f)),
+                None => n.own_fbid().await.inspect(|f| self.keep_own_id("native.fbid", f)),
             };
             match fbid {
                 Ok(fbid) => match n.open_call_stream(&fbid).await {
@@ -384,7 +385,12 @@ impl Ig {
     }
 
     /// The signalling a call's requests take: MQTT for a call that rang there, else the socket.
+    /// The app login rings on both at once, whichever comes first: its requests take the
+    /// stream, as the app's do, and MQTT only while the stream is down.
     fn sig_for(&self, id: &str) -> R<Signaling> {
+        if self.app_calls() {
+            return self.sig();
+        }
         if calls().get(id).is_some_and(|c| c.via_mqtt)
             && let Some(s) = mqtt_sigs().get(&self.slot).cloned() {
                 return Ok(s);
@@ -681,10 +687,15 @@ impl Ig {
         if ring.conference_type != 0 {
             session.conference_type = ring.conference_type;
         }
-        let busy = calls().values().any(|c| c.state != "ended");
+        // The same ring again: Instagram repeats it every 5 s until a device answers, on the call
+        // stream and on the realtime at once. Acknowledged, never a second call: neither for one
+        // ringing here (it isn't "in another call") nor for one that already ended here (a hang-up
+        // the server refused would otherwise ring it again and have it answered twice).
+        let again = calls().get(id).is_some();
+        let busy = !again && calls().iter().any(|(k, c)| k.as_str() != id && c.state != "ended");
         let status = if busy { mw::DEVICE_IN_ANOTHER_CALL } else { mw::DEVICE_OK };
         let _ = sig.send(&session.response(m, mw::B_RING_RESPONSE, Some(mw::ring_response(status))));
-        if busy {
+        if busy || again {
             return;
         }
         let local = self.call_local_peer(&ring.caller);
@@ -878,7 +889,8 @@ impl Ig {
         .to_string();
         log::info!("instagram call: joining ({} to call)", users_to_call.len());
         let tracks = calls().get(id).map(our_tracks).unwrap_or_default();
-        let resp = self.call_request(id, mw::JOIN, mw::B_JOIN_REQUEST, mw::join_request(&offer, &tracks, &users_to_call, &joining), JOIN_TIMEOUT).await?;
+        let body = mw::join_request(&offer, &tracks, &users_to_call, &joining);
+        let resp = self.call_request(id, mw::JOIN, mw::B_JOIN_REQUEST, body, JOIN_TIMEOUT).await?;
         let status = resp.header.int(mw::H_STATUS_CODE);
         let placed = calls().get(id).is_some_and(|c| c.session.conference.is_empty());
         if placed {
@@ -1071,6 +1083,10 @@ impl Ig {
                         log::info!("instagram call: enter-call before answering: {e}");
                     }
                 }
+            // As for a call placed: the app is on screen when it answers.
+            if me.app_calls() {
+                me.app_foreground_now();
+            }
             if let Err(e) = me.join(&id, vec![], "ig_lobby_join_call").await {
                 log::warn!("instagram call: {e}");
                 me.end_call(&id, &e.to_string(), true);
@@ -1092,6 +1108,12 @@ impl Ig {
             Some(_) => mw::HANGUP_CALL,
             None => return Ok(()),
         };
+        // Answered but still joining: Instagram refuses a HANGUP from a device that isn't in the
+        // call yet (401/6014) and goes on ringing. The JOIN's answer first, for a moment.
+        let until = tokio::time::Instant::now() + JOIN_SETTLE;
+        while calls().get(id).is_some_and(|c| c.answered && !c.outgoing && !c.joined && c.state != "ended") && tokio::time::Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         self.send_hangup(id, reason).await;
         self.end_call(id, if reason == mw::HANGUP_IGNORE_CALL { "declined" } else { "hangup" }, false);
         Ok(())

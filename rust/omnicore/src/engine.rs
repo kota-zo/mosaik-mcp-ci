@@ -3648,7 +3648,8 @@ impl Engine {
     fn next_login_step(&self, session_id: &str) -> R<String> {
         let slot = self.session_slot(session_id);
         let wa = self.wa.slot(slot).ok_or_else(login_gone)?;
-        let ev = self.rt.block_on(async move { wa.next_login_event().await });
+        let alive = || self.sessions.lock().unwrap().contains_key(session_id);
+        let ev = self.rt.block_on(wa.next_login_event(alive));
         let step = match ev {
             LoginEvent::Qr(code) => json!({ "type": "display_and_wait", "step_id": "qr",
                 "instructions": "On your phone: WhatsApp → Settings → Linked devices → Link a device, then scan this code.",

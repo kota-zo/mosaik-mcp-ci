@@ -412,9 +412,13 @@ impl Calls {
     fn pump(&self, core: Arc<Core>, id: String, line: Arc<Line>, cap: Option<Duration>) {
         let limits = crate::guard::limits(&core.dir);
         let watch = Watch::new(limits.call_max(), limits.call_silence()).with_trial(cap);
-        let media = EngineMedia { core, id: id.clone() };
+        let media = EngineMedia { core: core.clone(), id: id.clone() };
         run_line(&media, &line, watch, Duration::from_millis(20));
         self.finish(&id, &line);
+        // A trial call that never connected (nobody picked up, the network failed) isn't used.
+        if cap.is_some() && !line.up.load(Ordering::SeqCst) {
+            core.engine.mcp_credit_give_back(omnicore::McpCredit::Call);
+        }
     }
 
     fn finish(&self, id: &str, line: &Line) {
@@ -455,6 +459,25 @@ impl Calls {
 
     pub fn recording(&self, id: &str) -> Option<String> {
         self.lines.lock().unwrap().get(id).and_then(|l| l.saved.lock().unwrap().clone())
+    }
+
+    /// Waits for the call to be connected (its sound flowing both ways), as the app's call screen
+    /// does before it plays anything: an error if it ends or doesn't connect in `within`.
+    pub fn wait_up(&self, id: &str, within: Duration) -> Result<(), String> {
+        let line = self.line(id)?;
+        let start = Instant::now();
+        loop {
+            if line.up.load(Ordering::SeqCst) {
+                return Ok(());
+            }
+            if line.done.load(Ordering::Relaxed) {
+                return Err("The call ended without being picked up (no answer, declined or failed).".into());
+            }
+            if start.elapsed() > within {
+                return Err(format!("The call didn't connect within {} s (nobody picked up, or the network didn't connect it).", within.as_secs()));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     pub fn has_sound(&self, id: &str) -> bool {
