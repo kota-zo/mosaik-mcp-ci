@@ -201,8 +201,9 @@ speech to text by an API (Deepgram live, Groq or Gemini), a fast model, and a st
 If the voice service refuses during a call (its free quota is used up, a rate limit, no network),
 the call goes on with the computer's voice rather than hanging up. A free Gemini key
 gives about 10 spoken sentences a day on each of its voice models; Mosaik goes from one to the
-next by itself, which is enough to try a few short calls. For real use, turn on billing for the
-key, pick a paid voice or keep the system's.
+next by itself, which is enough to try a few short calls. Expect 2 to 4 seconds before each
+answer, sometimes more, and a voice that may change during the call. For real use, turn on billing
+for the key, pick a paid voice or keep the system's.
 
 ## Automations (MCP Agent)
 

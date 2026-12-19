@@ -56,7 +56,21 @@ use std::time::{Duration, Instant};
 use rmcp::ServiceExt;
 use serde_json::{Value, json};
 
+/// `mosaik-mcp … | head`: the reader has closed the output, the command ends quietly. Only for the
+/// main thread: a thread of a running server never ends it.
+fn quiet_when_the_reader_leaves() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let gone = info.payload_as_str().is_some_and(|m| m.starts_with("failed printing to std") && (m.contains("os error 32") || m.contains("os error 232") || m.contains("os error 109")));
+        if gone && std::thread::current().name() == Some("main") {
+            std::process::exit(0);
+        }
+        usual(info);
+    }));
+}
+
 fn main() {
+    quiet_when_the_reader_leaves();
     // The TLS provider for every client that doesn't bring its own (WhatsApp's version check).
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
