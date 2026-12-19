@@ -233,6 +233,19 @@ impl Voice {
     }
 }
 
+/// Speech among the frames a [Voice] hears: 3 of the last 5 (60 ms of 100). A click on the line
+/// is shorter: it isn't listened to as their turn, nor sent to the speech to text, which makes
+/// words up on it.
+#[derive(Default)]
+struct Steady(u8);
+
+impl Steady {
+    fn speech(&mut self, voice: bool) -> bool {
+        self.0 = (self.0 << 1 | voice as u8) & 0b1_1111;
+        self.0.count_ones() >= 3
+    }
+}
+
 /// The call's sound loop, one 20 ms frame each `tick` (0 in tests: as fast as it goes).
 ///
 /// What there is to say waits until the media is up (state "connected"): sent before, it was
@@ -527,13 +540,14 @@ impl Calls {
         let mut voice_after_piece = speaking;
         // The noise floor of this call, so a noisy line isn't taken for speech.
         let mut detector = Voice::new();
+        let mut steady = Steady::default();
         loop {
             let ended = line.done.load(Ordering::Relaxed);
             let chunk: Vec<i16> = line.heard.lock().unwrap().drain(..).collect();
             // While something is still being said (a say with no_wait), what comes is no answer.
             let chunk = if !speaking && !line.say.lock().unwrap().is_empty() { vec![] } else { chunk };
             for f in chunk.chunks(FRAME) {
-                let voice = detector.hears(f);
+                let voice = steady.speech(detector.hears(f));
                 if voice {
                     voice_after_piece = true;
                 }
@@ -1155,6 +1169,15 @@ mod tests {
         // Not waiting: queued, and said so.
         let line = new_line();
         assert_eq!(say_on(&line, melody(1.0), false, Duration::from_secs(5)).unwrap(), Said::Queued(1.0));
+    }
+
+    #[test]
+    fn a_click_is_no_speech() {
+        let mut s = Steady::default();
+        // A click (40 ms), then silence: never speech.
+        assert!([true, true, false, false, false, false].iter().all(|v| !s.speech(*v)));
+        // A short word: speech from its third frame, held over a gap between two sounds.
+        assert_eq!([true, true, true, false, true, false, false, false].map(|v| s.speech(v)), [false, false, true, true, true, true, false, false]);
     }
 
     #[test]

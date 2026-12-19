@@ -478,6 +478,11 @@ fn hear_pieces(core: &Arc<Core>, calls: &Arc<Calls>, call_id: &str, silence: Dur
 /// ("[silence]", "(rires)", "*musique*"), trailing dots, and the subtitles credits it makes up
 /// on noise.
 fn clean_heard(text: &str) -> String {
+    // Subtitle times ("00:00:00 - 00:00:02", "00:00:00.000 --> 00:00:01.000"), on their own words.
+    let time = |w: &str| w.matches(':').count() == 2 && w.chars().all(|c| c.is_ascii_digit() || ":.,".contains(c));
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let near = |i: usize| i.checked_sub(1).is_some_and(|p| time(words[p])) || words.get(i + 1).is_some_and(|w| time(w));
+    let text = words.iter().enumerate().filter(|(i, w)| !time(w) && !(matches!(**w, "-" | "-->" | "–") && near(*i))).map(|(_, w)| *w).collect::<Vec<_>>().join(" ");
     let mut out = String::new();
     let (mut depth, mut star) = (0u32, false);
     for c in text.chars() {
@@ -639,6 +644,8 @@ mod tests {
         assert_eq!(super::clean_heard("*musique*"), "");
         assert_eq!(super::clean_heard("Sous-titres réalisés par la communauté d'Amara.org"), "");
         assert_eq!(super::clean_heard("..."), "");
+        assert_eq!(super::clean_heard("00:00:00 - 00:00:02 Oui, ça marche"), "Oui, ça marche");
+        assert_eq!(super::clean_heard("00:00:00.000 --> 00:00:01.000\nBonjour à 10:30 - merci"), "Bonjour à 10:30 - merci");
         // Said sentence by sentence as it is written; never the marker; no cut inside "3.5".
         let mut b = String::from("Bonjour Jules. Il coûte 3.5 euros");
         assert_eq!(super::next_sentence(&mut b, false).as_deref(), Some("Bonjour Jules."));
