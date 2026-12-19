@@ -304,7 +304,11 @@ fn converse(core: &Arc<Core>, calls: &Arc<Calls>, call_id: &str, run: &Run, p: &
             silences = 0;
             turns.push(("user".into(), format!("They said: \"{heard}\"")));
         }
-        let a = answer(core, calls, call_id, run, &system, &turns, tokens, language, barge, heard_at)?;
+        let a = match answer(core, calls, call_id, run, &system, &turns, tokens, language, barge, heard_at) {
+            // They hung up while the answer was being made: no failure.
+            Err(_) if core.calls.get(call_id).is_none_or(|c| c["state"] == "ended") => return Ok("the other side ended the call".into()),
+            r => r?,
+        };
         if a.text.is_empty() && a.done {
             return Ok(hang_up(core, calls, call_id, "ended by the agent (it judged the goal reached or the call over)"));
         }

@@ -196,6 +196,7 @@ fn locale(lang: &str) -> String {
 }
 
 /// What a call to a service needs.
+#[derive(Clone)]
 pub struct Call<'a> {
     pub service: &'a str,
     pub base: String,
