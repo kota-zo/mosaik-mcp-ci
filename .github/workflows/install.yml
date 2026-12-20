@@ -1,13 +1,20 @@
-# What a new user does, on real Windows and Mac machines: installs the published npm package,
-# runs setup, starts it as the AI apps do. No account, no key, nothing published.
+# What a new user does, on real Windows and Mac machines: installs mosaik-mcp, runs setup, starts
+# it as the AI apps do. No account, no key, nothing published.
+#   from npm: the published package. from release: the package as npm will get it, made from the
+#   release's programs (to try a version before it goes to npm).
 name: Install on Windows and Mac
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: The published version to install
-        default: latest
+        description: The version to install (0.1.2)
+        required: true
+      from:
+        description: npm or release
+        type: choice
+        options: [npm, release]
+        default: npm
 
 permissions:
   contents: read
@@ -24,11 +31,20 @@ jobs:
           - { os: macos-15-intel, platform: darwin-x64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      VERSION: ${{ inputs.version }}
+      FROM: ${{ inputs.from }}
+      PLATFORM: ${{ matrix.platform }}
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: kota-zo/Mosaik
+          path: mosaik
+          sparse-checkout: rust/mosaik-mcp/packaging
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -36,16 +52,20 @@ jobs:
         run: npm install -g @anthropic-ai/claude-code @openai/codex
       - name: The bundle for Claude Desktop
         run: |
-          v="${VERSION}"; [ "$v" = latest ] && v="$(npm view mosaik-mcp version)"
-          curl -fsSL -o b.mcpb "https://github.com/kota-zo/Mosaik/releases/download/mcp-v$v/mosaik-mcp-$v-${{ matrix.platform }}.mcpb"
+          curl -fsSL -o b.mcpb "https://github.com/kota-zo/Mosaik/releases/download/mcp-v$VERSION/mosaik-mcp-$VERSION-$PLATFORM.mcpb"
           python3 -m zipfile -e b.mcpb bundle 2>/dev/null || python -m zipfile -e b.mcpb bundle
-          chmod +x bundle/server/*; cp -r bundle "$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")/"
-        env:
-          VERSION: ${{ inputs.version }}
-      - name: As a new user
-        working-directory: ${{ runner.temp }}
+          chmod +x bundle/server/*
+      - name: The package npm will get
+        if: inputs.from == 'release'
         run: |
-          cp "$GITHUB_WORKSPACE/rust/mosaik-mcp/packaging/install-test.mjs" .
-          MOSAIK_BUNDLE="$PWD/bundle" node install-test.mjs "$VERSION"
-        env:
-          VERSION: ${{ inputs.version }}
+          curl -fsSL -o p.gz "https://github.com/kota-zo/Mosaik/releases/download/mcp-v$VERSION/mosaik-mcp-$VERSION-$PLATFORM.gz"
+          node -e '
+            const fs = require("fs"), b = require("zlib").gunzipSync(fs.readFileSync("p.gz"))
+            const sums = { [process.env.PLATFORM]: require("crypto").createHash("sha256").update(b).digest("hex") }
+            fs.writeFileSync("mosaik/rust/mosaik-mcp/packaging/npm/checksums.json", JSON.stringify(sums))'
+          cd mosaik/rust/mosaik-mcp/packaging/npm && npm pack && npm install -g "./mosaik-mcp-$VERSION.tgz"
+      - name: As a new user
+        run: |
+          repo="$(cygpath -m "$PWD" 2>/dev/null || echo "$PWD")"; mkdir ../empty; cd ../empty
+          V="$VERSION"; if [ "$FROM" = release ]; then V=installed; fi
+          MOSAIK_BUNDLE="$repo/bundle" node "$repo/rust/mosaik-mcp/packaging/install-test.mjs" "$V"
