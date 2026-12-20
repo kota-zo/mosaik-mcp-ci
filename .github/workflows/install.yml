@@ -1,0 +1,50 @@
+# What a new user does, on real Windows and Mac machines: installs the published npm package,
+# runs setup, starts it as the AI apps do. No account, no key, nothing published.
+name: Install on Windows and Mac
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The published version to install
+        default: latest
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, platform: win32-x64 }
+          - { os: windows-11-arm, platform: win32-x64 }
+          - { os: macos-15, platform: darwin-arm64 }
+          - { os: macos-15-intel, platform: darwin-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The AI apps that install from npm
+        run: npm install -g @anthropic-ai/claude-code @openai/codex
+      - name: The bundle for Claude Desktop
+        run: |
+          v="${VERSION}"; [ "$v" = latest ] && v="$(npm view mosaik-mcp version)"
+          curl -fsSL -o b.mcpb "https://github.com/kota-zo/Mosaik/releases/download/mcp-v$v/mosaik-mcp-$v-${{ matrix.platform }}.mcpb"
+          mkdir -p "$RUNNER_TEMP/bundle" && unzip -q b.mcpb -d "$RUNNER_TEMP/bundle"
+        env:
+          VERSION: ${{ inputs.version }}
+      - name: As a new user
+        working-directory: ${{ runner.temp }}
+        run: |
+          cp "$GITHUB_WORKSPACE/rust/mosaik-mcp/packaging/install-test.mjs" .
+          MOSAIK_BUNDLE="$PWD/bundle" node install-test.mjs "$VERSION"
+        env:
+          VERSION: ${{ inputs.version }}
