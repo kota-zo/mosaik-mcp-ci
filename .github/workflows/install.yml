@@ -38,7 +38,8 @@ jobs:
         run: |
           v="${VERSION}"; [ "$v" = latest ] && v="$(npm view mosaik-mcp version)"
           curl -fsSL -o b.mcpb "https://github.com/kota-zo/Mosaik/releases/download/mcp-v$v/mosaik-mcp-$v-${{ matrix.platform }}.mcpb"
-          mkdir -p "$RUNNER_TEMP/bundle" && unzip -q b.mcpb -d "$RUNNER_TEMP/bundle"
+          python3 -m zipfile -e b.mcpb bundle 2>/dev/null || python -m zipfile -e b.mcpb bundle
+          chmod +x bundle/server/*; mv bundle "$(echo "$RUNNER_TEMP" | tr '\\\\' /)/bundle"
         env:
           VERSION: ${{ inputs.version }}
       - name: As a new user
